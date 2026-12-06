@@ -1,6 +1,6 @@
 # AGENTS.md
 
-双人小游戏合集（duo-games）：纯静态站 + WebRTC 点对点的双人对战（五子棋 / 桌面冰球 / 你画我猜 / 方块对战 / 贪吃蛇对战 / 记忆翻牌 / 反应力抢答）。无后端、无 npm 依赖、无构建框架；建房 → 发链接 → 对方准备 → 房主开始 → 结算 → 再来一局。带人机（房主本机的虚拟客人，可以单人练习），带先后手的游戏在准备阶段可以交换先后手。
+双人小游戏合集（duo-games）：纯静态站 + WebRTC 点对点的双人对战（五子棋 / 桌面冰球 / 你画我猜 / 方块对战 / 贪吃蛇对战 / 记忆翻牌 / 反应力抢答 / 大便超人）。无后端、无 npm 依赖、无构建框架；建房 → 发链接 → 对方准备 → 房主开始 → 结算 → 再来一局。带人机（房主本机的虚拟客人，可以单人练习），带先后手的游戏在准备阶段可以交换先后手。
 
 ## Setup commands
 
@@ -62,6 +62,7 @@
 | 贪吃蛇对战 | `js/games/snake/*` + `tests/snake.test.mjs` | 房主权威模拟；客人发方向（`snakein`），房主广播地图（`snakestate`） |
 | 记忆翻牌 | `js/games/memory/*` + `tests/memory.test.mjs` | 回合制、有先后手；牌面在权威状态里，客人发 `flip` |
 | 反应力抢答 | `js/games/react/*` + `tests/react.test.mjs` | 按房主时钟亮灯；客人发 `buzz`，房主判定先后 |
+| 大便超人 | `js/games/fight/*` + `tests/fight.test.mjs` | 横版格斗，强制横屏；客人发 `fightin`，房主广播 `fightstate` |
 | 样式 | `css/*.css` | `games.css` 分段，各游戏只改自己那段 |
 | 第三方 | `vendor/**` | 不要动 |
 | 工具与部署辅助 | `tools/` `server/turn-worker.js` `package.json` | |
@@ -79,7 +80,7 @@
 
 ## Testing instructions
 
-- `node --test "tests/*.test.mjs"`（`node:test`，当前 119 项全过）。
+- `node --test "tests/*.test.mjs"`（`node:test`，当前 135 项全过）。
 - 新增或修改规则必须补单测；提交前全部测试通过。
 - 本机双端验证：同一浏览器开两个标签时，第二个标签的链接要加 `&identity=none`，否则会被当成房主。
 

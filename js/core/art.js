@@ -31,6 +31,22 @@ const sparkle = (x, y, r = 7, color = '#fff', opacity = 0.9) =>
 const ball = (cx, cy, r, fill, hi = 'rgba(255,255,255,.55)') =>
   `<g><circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}"/><ellipse cx="${cx - r * 0.28}" cy="${cy - r * 0.36}" rx="${r * 0.42}" ry="${r * 0.26}" fill="${hi}"/></g>`
 
+/** 大便超人：三层便便 + 斗篷 + 眼睛微笑（dir: 1 朝右 / -1 朝左） */
+const hero = (cx, baseY, dir, cape) =>
+  `<g>
+    <path d="M${cx - dir * 6} ${baseY - 40} Q${cx - dir * 46} ${baseY - 30} ${cx - dir * 40} ${baseY - 2} Q${cx - dir * 24} ${baseY - 12} ${cx - dir * 4} ${baseY - 10} Z" fill="${cape}"/>
+    <ellipse cx="${cx}" cy="${baseY - 10}" rx="26" ry="12" fill="#a8703a"/>
+    <ellipse cx="${cx}" cy="${baseY - 24}" rx="20" ry="11" fill="#b97f45"/>
+    <ellipse cx="${cx}" cy="${baseY - 37}" rx="14" ry="9" fill="#c98f52"/>
+    <path d="M${cx - 6} ${baseY - 44} Q${cx} ${baseY - 58} ${cx + 4} ${baseY - 45} Z" fill="#c98f52"/>
+    <ellipse cx="${cx - 10}" cy="${baseY - 26}" rx="5" ry="3" fill="rgba(255,255,255,.28)"/>
+    <circle cx="${cx + dir * 5 - 8}" cy="${baseY - 30}" r="5.5" fill="#fff"/>
+    <circle cx="${cx + dir * 5 + 8}" cy="${baseY - 30}" r="5.5" fill="#fff"/>
+    <circle cx="${cx + dir * 7 - 8}" cy="${baseY - 30}" r="2.6" fill="#2b1a0e"/>
+    <circle cx="${cx + dir * 7 + 8}" cy="${baseY - 30}" r="2.6" fill="#2b1a0e"/>
+    <path d="M${cx + dir * 4 - 8} ${baseY - 20} Q${cx + dir * 4} ${baseY - 13} ${cx + dir * 4 + 8} ${baseY - 20}" fill="none" stroke="#3a2413" stroke-width="2.4" stroke-linecap="round"/>
+  </g>`
+
 export const ART = {
   gomoku: svg(
     `
@@ -218,6 +234,32 @@ export const ART = {
   `,
     `<linearGradient id="bgReact" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#123a5e"/><stop offset="1" stop-color="#2b1d66"/>
+    </linearGradient>`
+  ),
+
+  fight: svg(
+    `
+    <rect width="320" height="200" fill="url(#bgFight)"/>
+    <g stroke="rgba(255,255,255,.4)" stroke-width="1.4">
+      ${Array.from({length: 9}, (_, i) => `<line x1="${i * 40}" y1="0" x2="${i * 40}" y2="150"/>`).join('')}
+      ${Array.from({length: 4}, (_, i) => `<line x1="0" y1="${i * 40 + 20}" x2="320" y2="${i * 40 + 20}"/>`).join('')}
+    </g>
+    <rect x="0" y="150" width="320" height="50" fill="#5a6aa6"/>
+    <rect x="0" y="150" width="320" height="4" fill="rgba(255,255,255,.45)"/>
+    <rect x="18" y="14" width="118" height="14" rx="7" fill="rgba(11,16,36,.55)"/>
+    <rect x="18" y="14" width="92" height="14" rx="7" fill="#ff5a6a"/>
+    <rect x="184" y="14" width="118" height="14" rx="7" fill="rgba(11,16,36,.55)"/>
+    <rect x="210" y="14" width="92" height="14" rx="7" fill="#3aa0ff"/>
+    <circle cx="160" cy="21" r="15" fill="#0b1024" stroke="rgba(255,255,255,.75)" stroke-width="2"/>
+    <text x="160" y="26" font-size="13" font-weight="700" fill="#fff" text-anchor="middle" font-family="sans-serif">60</text>
+    ${hero(96, 152, 1, '#ff5a6a')}
+    ${hero(224, 152, -1, '#3aa0ff')}
+    <path d="M138 100 L182 100" stroke="#ffe08a" stroke-width="5" stroke-linecap="round" stroke-dasharray="2 10"/>
+    ${sparkle(288, 62, 8, '#ffe08a')}
+    ${sparkle(34, 70, 6, '#2fdcff', 0.8)}
+  `,
+    `<linearGradient id="bgFight" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="#9fd8f2"/><stop offset="1" stop-color="#cdeefb"/>
     </linearGradient>`
   )
 }

@@ -429,6 +429,85 @@
   text-align: center;
 }
 
+/* 大便超人：横版格斗，16:9 的舞台（用 padding-top 撑比例，不依赖 aspect-ratio） */
+.fight-wrap {
+  position: relative;
+  width: min(100%, calc(64vh * 100 / 56));
+}
+
+.fight-wrap::before {
+  content: '';
+  display: block;
+  padding-top: 56%;
+}
+
+.fight-wrap canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.fight-controls {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.fight-controls__group {
+  display: flex;
+  gap: 8px;
+  flex: 1;
+}
+
+.fight-controls__group:last-child {
+  justify-content: flex-end;
+}
+
+.fight-tip {
+  text-align: center;
+}
+
+/* 强制横屏：手机竖着拿时盖住整个对局 */
+.rotate-hint {
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 60;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 24px;
+  background: rgba(11, 16, 36, 0.97);
+  text-align: center;
+}
+
+.rotate-hint__icon {
+  font-size: 56px;
+  animation: rotate-tip 1.6s ease-in-out infinite;
+}
+
+.rotate-hint__text {
+  font-size: 20px;
+  font-weight: 800;
+}
+
+@keyframes rotate-tip {
+  0%,
+  100% {
+    transform: rotate(0deg);
+  }
+
+  50% {
+    transform: rotate(-90deg);
+  }
+}
+
 /* 你画我猜 */
 .draw-wrap {
   display: flex;
