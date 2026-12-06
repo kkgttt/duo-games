@@ -77,7 +77,7 @@ export const COLORS = {
   garbage: 8
 }
 
-export const PALETTE = [null, '#22d3ee', '#ffc24b', '#b57bff', '#3ddc97', '#ff6ea8', '#6c7bff', '#ff9f5a', '#5a658c']
+export const PALETTE = [null, '#2fdcff', '#ffcb5c', '#b98cff', '#45e3a0', '#ff7bb0', '#7b88ff', '#ffa26b', '#6a769c']
 
 export function mulberry32(seed) {
   let a = seed >>> 0

@@ -34,22 +34,35 @@ export function createBoardView(canvas) {
     const r = radius * scale
     ctx.save()
     ctx.globalAlpha = alpha
-    ctx.shadowColor = 'rgba(0,0,0,.45)'
-    ctx.shadowBlur = radius * 0.5
-    ctx.shadowOffsetY = radius * 0.16
+    ctx.shadowColor = 'rgba(0,0,0,.5)'
+    ctx.shadowBlur = radius * 0.55
+    ctx.shadowOffsetY = radius * 0.18
     const grad = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r)
     if (stone === BLACK) {
-      grad.addColorStop(0, '#4a5aa8')
-      grad.addColorStop(0.5, '#161d42')
-      grad.addColorStop(1, '#070a1c')
+      grad.addColorStop(0, '#5a6bc4')
+      grad.addColorStop(0.5, '#1b2350')
+      grad.addColorStop(1, '#0a0e26')
     } else {
       grad.addColorStop(0, '#ffffff')
-      grad.addColorStop(0.6, '#e4e9ff')
-      grad.addColorStop(1, '#aab4e0')
+      grad.addColorStop(0.6, '#e8edff')
+      grad.addColorStop(1, '#b4bff0')
     }
     ctx.fillStyle = grad
     ctx.beginPath()
     ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fill()
+    // 果冻质感：外圈一道细高光 + 左上角一块镜面反光
+    ctx.shadowColor = 'transparent'
+    ctx.shadowBlur = 0
+    ctx.shadowOffsetY = 0
+    ctx.strokeStyle = stone === BLACK ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.9)'
+    ctx.lineWidth = Math.max(1, r * 0.07)
+    ctx.beginPath()
+    ctx.arc(x, y, r * 0.94, 0, Math.PI * 2)
+    ctx.stroke()
+    ctx.fillStyle = stone === BLACK ? 'rgba(255,255,255,.28)' : 'rgba(255,255,255,.95)'
+    ctx.beginPath()
+    ctx.ellipse(x - r * 0.3, y - r * 0.38, r * 0.3, r * 0.17, -0.5, 0, Math.PI * 2)
     ctx.fill()
     ctx.restore()
   }
@@ -60,23 +73,32 @@ export function createBoardView(canvas) {
     const {cell, ox, oy, size} = metrics
     ctx.clearRect(0, 0, w, h)
 
-    // 棋盘底
+    // 棋盘底：糖果靛蓝渐变 + 顶部柔光 + 外发光
     const boardX = ox - cell * 0.85
     const boardY = oy - cell * 0.85
     const boardSize = size - cell * 0.7 + cell * 1.7
     const bg = ctx.createLinearGradient(boardX, boardY, boardX + boardSize, boardY + boardSize)
-    bg.addColorStop(0, '#24306b')
-    bg.addColorStop(1, '#141a40')
+    bg.addColorStop(0, '#33439c')
+    bg.addColorStop(1, '#1a2158')
     ctx.save()
-    ctx.shadowColor = 'rgba(0,0,0,.5)'
-    ctx.shadowBlur = 24
-    roundRect(ctx, boardX, boardY, boardSize, boardSize, cell * 0.6)
+    ctx.shadowColor = 'rgba(0,0,0,.55)'
+    ctx.shadowBlur = 26
+    roundRect(ctx, boardX, boardY, boardSize, boardSize, cell * 0.9)
     ctx.fillStyle = bg
     ctx.fill()
     ctx.restore()
+    const sheen = ctx.createLinearGradient(0, boardY, 0, boardY + boardSize * 0.5)
+    sheen.addColorStop(0, 'rgba(255,255,255,.16)')
+    sheen.addColorStop(1, 'rgba(255,255,255,0)')
+    ctx.save()
+    roundRect(ctx, boardX, boardY, boardSize, boardSize, cell * 0.9)
+    ctx.clip()
+    ctx.fillStyle = sheen
+    ctx.fillRect(boardX, boardY, boardSize, boardSize * 0.5)
+    ctx.restore()
 
     // 网格
-    ctx.strokeStyle = 'rgba(255,255,255,.2)'
+    ctx.strokeStyle = 'rgba(255,255,255,.24)'
     ctx.lineWidth = 1
     ctx.beginPath()
     for (let i = 0; i < SIZE; i++) {
@@ -87,8 +109,11 @@ export function createBoardView(canvas) {
     }
     ctx.stroke()
 
-    // 星位
-    ctx.fillStyle = 'rgba(255,255,255,.45)'
+    // 星位（带一点光晕）
+    ctx.save()
+    ctx.shadowColor = 'rgba(255,255,255,.7)'
+    ctx.shadowBlur = cell * 0.35
+    ctx.fillStyle = 'rgba(255,255,255,.6)'
     for (const [r, c] of [
       [3, 3],
       [3, 11],
@@ -98,9 +123,10 @@ export function createBoardView(canvas) {
     ]) {
       const [x, y] = cellCenter(r, c)
       ctx.beginPath()
-      ctx.arc(x, y, Math.max(2, cell * 0.11), 0, Math.PI * 2)
+      ctx.arc(x, y, Math.max(2, cell * 0.12), 0, Math.PI * 2)
       ctx.fill()
     }
+    ctx.restore()
 
     if (!state) return
     const radius = cell * 0.44
@@ -120,14 +146,18 @@ export function createBoardView(canvas) {
       }
     }
 
-    // 最后一手标记
+    // 最后一手标记（带光晕）
     if (state.lastMove) {
       const [x, y] = cellCenter(state.lastMove[0], state.lastMove[1])
-      ctx.strokeStyle = '#22d3ee'
-      ctx.lineWidth = Math.max(1.5, cell * 0.08)
+      ctx.save()
+      ctx.shadowColor = '#2fdcff'
+      ctx.shadowBlur = cell * 0.5
+      ctx.strokeStyle = '#2fdcff'
+      ctx.lineWidth = Math.max(2, cell * 0.1)
       ctx.beginPath()
-      ctx.arc(x, y, radius * 0.34, 0, Math.PI * 2)
+      ctx.arc(x, y, radius * 1.08, 0, Math.PI * 2)
       ctx.stroke()
+      ctx.restore()
     }
 
     // 悬停 / 待确认的落点
@@ -138,19 +168,20 @@ export function createBoardView(canvas) {
       drawStone(ctx, x, y, radius, stone, pending ? 0.55 : 0.3)
     }
 
-    // 五连高亮
+    // 五连高亮（糖果渐变 + 呼吸光效）
     if (state.winLine && state.winLine.length) {
       const first = cellCenter(state.winLine[0][0], state.winLine[0][1])
       const last = cellCenter(state.winLine[state.winLine.length - 1][0], state.winLine[state.winLine.length - 1][1])
+      const pulse = 0.5 + 0.5 * Math.sin(now / 220)
       ctx.save()
       ctx.lineCap = 'round'
-      ctx.shadowColor = '#ffc24b'
-      ctx.shadowBlur = 18
+      ctx.shadowColor = '#ffcb5c'
+      ctx.shadowBlur = 18 + pulse * 12
       const grad = ctx.createLinearGradient(first[0], first[1], last[0], last[1])
-      grad.addColorStop(0, '#ff6ea8')
-      grad.addColorStop(1, '#ffc24b')
+      grad.addColorStop(0, '#ff7bb0')
+      grad.addColorStop(1, '#ffcb5c')
       ctx.strokeStyle = grad
-      ctx.lineWidth = Math.max(3, cell * 0.2)
+      ctx.lineWidth = Math.max(3, cell * 0.2) * (0.85 + pulse * 0.3)
       ctx.beginPath()
       ctx.moveTo(first[0], first[1])
       ctx.lineTo(last[0], last[1])
@@ -192,7 +223,8 @@ export function createBoardView(canvas) {
       anim = {r: cell[0], c: cell[1], start: performance.now()}
     },
     isAnimating() {
-      return Boolean(anim && performance.now() - anim.start < 220)
+      // 落子动画期间，或出现五连时（连珠光效要呼吸）
+      return Boolean((anim && performance.now() - anim.start < 220) || (state && state.winLine && state.winLine.length))
     }
   }
 }

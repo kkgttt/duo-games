@@ -88,7 +88,7 @@ export function mount(container, ctx) {
         ctx.haptics.buzz([30, 30, 60])
         const mine = scorer === myRole
         showBanner(mine ? '进球！' : '丢球了', mine)
-        burstPuck(mine ? '#3ddc97' : '#ff5d6c')
+        burstPuck(mine ? '#45e3a0' : '#ff6b7a')
         const score = {host: sim.score.host, guest: sim.score.guest}
         const winner = score[scorer] >= WIN_SCORE ? scorer : null
         ctx.setState({t: 'airhockey', score, winner})
