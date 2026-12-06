@@ -23,8 +23,9 @@
 - `css/` — `tokens.css` 设计变量、`layout.css`、`components.css`、`games.css`（各游戏样式分段）
 - `js/main.js` — 大厅 / 房间 / 对局 / 结算视图与启动流程
 - `js/core/` — `net.js`（trystero 房间封装）、`room.js`（准备/开始/结束/断线/交换先后手）、`bot.js`（人机：难度档、虚拟客人的本地用户状态）、`turn.js`（TURN 凭证与续期）、`netcheck.js`（网络自检）、`chat.js`（聊天与表情）、`gamekit.js`（画布适配、信息条、倒计时、fitBox）、`ui.js` `audio.js` `fx.js` `haptics.js` `art.js` `router.js` `storage.js`
-- `js/games/registry.js` — 游戏注册表（`matchTarget` / `hasBot` / `hasFirstMover` / `load`）
+- `js/games/registry.js` — 游戏注册表（`matchTarget` / `hasBot` / `hasFirstMover` / `lobbyPanel` / `botLoadout` / `load`）
 - `js/games/<id>/` — `logic.js` 纯逻辑（可单测，不碰 DOM）、`view.js` Canvas 绘制、`index.js` 挂载与联机动作、`bot.js` 人机 AI（只有带人机的游戏才有）
+- `js/main.js` 里的顶栏可以拖动（`setupTopbarDrag`，位置记在 `topbarPos`）
 - `js/strategy-mqtt.js` — MQTT 信令策略入口（按需加载）
 - `vendor/trystero/` — 固定版本的联机库（trystero 0.27 + nostr/torrent/mqtt 策略 + `@noble/secp256k1`）
 - `vendor/_dl/` — 上述库的下载包与解包目录（来源留档，不要改）
@@ -62,7 +63,7 @@
 | 贪吃蛇对战 | `js/games/snake/*` + `tests/snake.test.mjs` | 房主权威模拟；客人发方向（`snakein`），房主广播地图（`snakestate`） |
 | 记忆翻牌 | `js/games/memory/*` + `tests/memory.test.mjs` | 回合制、有先后手；牌面在权威状态里，客人发 `flip` |
 | 反应力抢答 | `js/games/react/*` + `tests/react.test.mjs` | 按房主时钟亮灯；客人发 `buzz`，房主判定先后 |
-| 大便超人 | `js/games/fight/*` + `tests/fight.test.mjs` | 横版格斗，强制横屏；1–12 号技能在 `logic.js` 的 `SKILLS`，皮肤在 `skins.js`（加皮肤只改这张表）；客人发 `fightin`（含技能编号），房主广播 `fightstate`（含飞行物和冷却） |
+| 大便超人 | `js/games/fight/*` + `tests/fight.test.mjs` | 横版格斗，强制横屏；12 个招式在 `logic.js` 的 `SKILLS`，准备阶段各挑 3 个带上（`loadout.js` / `lobby.js`，走 `loadout` 动作同步），另有格挡 / 完美格挡 / 闪避 / 顿帧；皮肤在 `skins.js`（加皮肤只改这张表）；客人发 `fightin`（含技能槽和自带技能），房主广播 `fightstate`（含飞行物、冷却、护盾和格挡 / 闪避效果） |
 | 样式 | `css/*.css` | `games.css` 分段，各游戏只改自己那段 |
 | 第三方 | `vendor/**` | 不要动 |
 | 工具与部署辅助 | `tools/` `server/turn-worker.js` `package.json` | |
@@ -80,7 +81,7 @@
 
 ## Testing instructions
 
-- `node --test "tests/*.test.mjs"`（`node:test`，当前 151 项全过）。
+- `node --test "tests/*.test.mjs"`（`node:test`，当前 169 项全过）。
 - 新增或修改规则必须补单测；提交前全部测试通过。
 - 本机双端验证：同一浏览器开两个标签时，第二个标签的链接要加 `&identity=none`，否则会被当成房主。
 

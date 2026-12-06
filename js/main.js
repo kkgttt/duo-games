@@ -304,6 +304,97 @@ async function keepAwake(on) {
   }
 }
 
+/* ---------------- 顶栏：可以拖走 ---------------- */
+
+const TOPBAR_POS = 'topbarPos'
+
+/**
+ * 顶栏挡住视线时，按住它（按钮以外的区域）就能拖到任意位置；位置记在本地。
+ * 双击顶栏归位。拖过之后它会变成悬浮的一条，不再占页面的高度。
+ */
+function setupTopbarDrag() {
+  let drag = null
+
+  const apply = (x, y) => {
+    const w = topbar.offsetWidth
+    const h = topbar.offsetHeight
+    const left = Math.max(0, Math.min(window.innerWidth - w, x))
+    const top = Math.max(0, Math.min(window.innerHeight - h, y))
+    topbar.style.left = Math.round(left) + 'px'
+    topbar.style.top = Math.round(top) + 'px'
+  }
+
+  const float = () => {
+    if (topbar.classList.contains('is-floating')) return
+    const rect = topbar.getBoundingClientRect()
+    topbar.classList.add('is-floating')
+    apply(rect.left, rect.top)
+  }
+
+  const reset = () => {
+    topbar.classList.remove('is-floating')
+    topbar.style.left = ''
+    topbar.style.top = ''
+    store.set(TOPBAR_POS, null)
+  }
+
+  topbar.addEventListener('pointerdown', (event) => {
+    if (event.target.closest('button')) return
+    if (event.button != null && event.button !== 0) return
+    const rect = topbar.getBoundingClientRect()
+    drag = {id: event.pointerId, dx: event.clientX - rect.left, dy: event.clientY - rect.top}
+    topbar.setPointerCapture?.(event.pointerId)
+    topbar.classList.add('is-dragging')
+    event.preventDefault()
+  })
+
+  topbar.addEventListener('pointermove', (event) => {
+    if (!drag || event.pointerId !== drag.id) return
+    float()
+    apply(event.clientX - drag.dx, event.clientY - drag.dy)
+  })
+
+  const end = (event) => {
+    if (!drag || (event.pointerId != null && event.pointerId !== drag.id)) return
+    drag = null
+    topbar.classList.remove('is-dragging')
+    if (topbar.classList.contains('is-floating')) {
+      store.set(TOPBAR_POS, {x: parseFloat(topbar.style.left) || 0, y: parseFloat(topbar.style.top) || 0})
+    }
+  }
+  topbar.addEventListener('pointerup', end)
+  topbar.addEventListener('pointercancel', end)
+  topbar.addEventListener('lostpointercapture', end)
+
+  // 页面被切走 / 关闭前也存一次，免得拖到一半没保存
+  const saveNow = () => {
+    if (!topbar.classList.contains('is-floating')) return
+    store.set(TOPBAR_POS, {x: parseFloat(topbar.style.left) || 0, y: parseFloat(topbar.style.top) || 0})
+  }
+  window.addEventListener('pagehide', saveNow)
+  document.addEventListener('visibilitychange', () => document.hidden && saveNow())
+
+  topbar.addEventListener('dblclick', (event) => {
+    if (event.target.closest('button')) return
+    reset()
+  })
+
+  window.addEventListener('resize', () => {
+    if (!topbar.classList.contains('is-floating')) return
+    apply(parseFloat(topbar.style.left) || 0, parseFloat(topbar.style.top) || 0)
+  })
+
+  // 上次拖到哪，这次还在哪
+  const saved = store.get(TOPBAR_POS)
+  if (saved && Number.isFinite(saved.x) && Number.isFinite(saved.y)) {
+    topbar.classList.add('is-floating')
+    topbar.style.left = Math.round(saved.x) + 'px'
+    topbar.style.top = Math.round(saved.y) + 'px'
+  }
+}
+
+setupTopbarDrag()
+
 /* ---------------- 顶栏 / 连接条 ---------------- */
 
 function updateTopbar() {
@@ -312,6 +403,7 @@ function updateTopbar() {
     return
   }
   topbar.hidden = false
+  topbar.title = '按住可以拖走，双击归位'
   const st = session.state
   const game = st ? GAMES[st.game] : null
   const title = game ? game.name : '房间'
@@ -688,6 +780,9 @@ function renderRoom(st) {
       )
     : null
 
+  // 这款游戏在准备阶段有自己的面板（比如大便超人挑 3 个技能）
+  const lobbyPanel = st.phase === 'lobby' ? game.lobbyPanel?.({session, st, audio}) : null
+
   setView(
     'room',
     () =>
@@ -749,6 +844,7 @@ function renderRoom(st) {
             el('div', null, el('div', {class: 'score__num'}, st.scores.guest), el('div', {class: 'score__label'}, '客人胜'))
           )
         ),
+        lobbyPanel,
         switcher
       ),
     {force: true}
