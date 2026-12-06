@@ -27,15 +27,16 @@ export function mount(container, ctx) {
   const hud = createHud(ctx)
   const canvas = el('canvas', {'aria-label': '贪吃蛇对战棋盘'})
   const wrap = el('div', {class: 'stage'}, el('div', {class: 'snake-wrap'}, canvas))
-  const pad = (label, hint, dir) =>
-    el('button', {class: 'pad-btn', onclick: () => steer(dir)}, label, el('small', null, hint))
+  const pad = (label, hint, dir, extra = '') =>
+    el('button', {class: `pad-btn ${extra}`, onclick: () => steer(dir)}, label, el('small', null, hint))
+  // 十字键：上单独一行，左下右一行，比四个键排成一条更好按
   const controls = el(
     'div',
-    {class: 'controls'},
-    pad('←', '左', 'left'),
-    pad('↑', '上', 'up'),
-    pad('↓', '下', 'down'),
-    pad('→', '右', 'right')
+    {class: 'dpad'},
+    pad('↑', '上', 'up', 'dpad__up'),
+    pad('←', '左', 'left', 'dpad__left'),
+    pad('↓', '下', 'down', 'dpad__down'),
+    pad('→', '右', 'right', 'dpad__right')
   )
   container.append(hud.node, wrap, controls)
 

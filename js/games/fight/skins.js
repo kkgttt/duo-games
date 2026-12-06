@@ -8,8 +8,9 @@ import {FIGHTER, ATTACKS, attackDuration} from './logic.js'
 
 const {w, h} = FIGHTER
 const LIMB = '#7a4f25'
+const OUTLINE = '#2a1a12'
 
-/** 背后的斗篷：颜色由角色决定（房主红、客人蓝），所有皮肤共用 */
+/** 背后的斗篷：颜色由角色决定（房主红、客人蓝） */
 function drawCape(ctx, fighter, colors, time) {
   const dir = fighter.facing
   const wave = Math.sin(time / 180 + (fighter.x > 50 ? 2 : 0)) * w * 0.08
@@ -29,7 +30,7 @@ function drawCape(ctx, fighter, colors, time) {
 function reach(fighter, name) {
   const atk = ATTACKS[name]
   const elapsed = attackDuration(name) - fighter.t
-  const longest = name === 'kick' ? 1.2 : 1.05
+  const longest = name === 'kick' ? 1.2 : name === 'smash' ? 1.15 : 1.05
   const mid = name === 'kick' ? 0.8 : 0.7
   if (elapsed < atk.startup) return 0.55
   if (elapsed <= atk.startup + atk.active) return longest
@@ -138,7 +139,7 @@ function drawPoopBody(ctx, fighter, top, bottom) {
   ctx.fill()
 }
 
-/** 默认皮肤：大便超人 */
+/** 便便造型（老版本的默认皮肤） */
 function drawPoop(ctx, fighter, {time, cape}) {
   drawCape(ctx, fighter, cape, time)
   drawPoopBody(ctx, fighter, '#d39a58', '#8f5f2e')
@@ -152,7 +153,6 @@ function drawGold(ctx, fighter, {time, cape}) {
   drawPoopBody(ctx, fighter, '#fff0a8', '#e0a020')
   drawFace(ctx, fighter, {iris: '#fffdf0'})
   drawLimbs(ctx, fighter, time, '#b97f1e')
-  // 身上闪一下
   const twinkle = (Math.sin(time / 160) + 1) / 2
   ctx.fillStyle = `rgba(255,255,255,${0.35 + twinkle * 0.45})`
   ctx.beginPath()
@@ -174,18 +174,158 @@ function drawRound(ctx, fighter, {time, cape}) {
   ctx.beginPath()
   ctx.ellipse(dir * w * 0.05, -h * 0.68, w * 0.42, h * 0.28, 0, 0, Math.PI * 2)
   ctx.fill()
-  // 浅色肚皮
   ctx.fillStyle = 'rgba(255,244,205,.8)'
   ctx.beginPath()
   ctx.ellipse(dir * w * 0.08, -h * 0.32, w * 0.4, h * 0.25, 0, 0, Math.PI * 2)
   ctx.fill()
-  // 高光
   ctx.fillStyle = 'rgba(255,255,255,.3)'
   ctx.beginPath()
   ctx.ellipse(-w * 0.24, -h * 0.72, w * 0.12, h * 0.06, -0.5, 0, Math.PI * 2)
   ctx.fill()
   drawFace(ctx, fighter, {eyeY: -h * 0.72, spread: 0.17, eyeR: 0.15, iris: '#8fb97f'})
   drawLimbs(ctx, fighter, time, '#8a6a3a')
+}
+
+/**
+ * 红衣超人（默认皮肤，照 4399 版「大便超人」的形象画）：
+ * 瘦长的紧身衣小人——同色脑袋、两只一大一小的白眼、咧嘴露齿、胸口一个白色 D。
+ * 衣服颜色跟着角色走（房主红、客人蓝），这样两边分得清。
+ */
+function drawSuit(ctx, fighter, {time, cape, role}) {
+  const dir = fighter.facing
+  const suit = role === 'guest' ? '#2f7de0' : '#e8323c'
+  const hurt = fighter.state === 'hit' || fighter.state === 'ko'
+  const lying = fighter.state === 'lie'
+
+  ctx.save()
+  if (lying) {
+    // 躺屎：整个人躺平，头朝后
+    ctx.translate(0, -w * 0.35)
+    ctx.rotate(-dir * Math.PI / 2)
+    ctx.translate(0, w * 0.35)
+  } else if (fighter.state === 'dash') {
+    ctx.rotate(dir * 0.35)
+  }
+  ctx.lineJoin = 'round'
+  ctx.lineCap = 'round'
+  ctx.strokeStyle = OUTLINE
+  ctx.lineWidth = 0.45
+
+  const limb = (x1, y1, x2, y2, width = 1.5) => {
+    ctx.strokeStyle = OUTLINE
+    ctx.lineWidth = width + 0.7
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(x2, y2)
+    ctx.stroke()
+    ctx.strokeStyle = suit
+    ctx.lineWidth = width
+    ctx.beginPath()
+    ctx.moveTo(x1, y1)
+    ctx.lineTo(x2, y2)
+    ctx.stroke()
+  }
+  const blob = (x, y, rx, ry, fill = suit) => {
+    ctx.fillStyle = fill
+    ctx.beginPath()
+    ctx.ellipse(x, y, rx, ry, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+  }
+
+  // 腿
+  const step = fighter.state === 'walk' ? Math.sin(time / 70) * w * 0.16 : 0
+  const tuck = fighter.state === 'jump' ? h * 0.06 : 0
+  if (fighter.state === 'kick') {
+    const r = reach(fighter, 'kick')
+    limb(-dir * w * 0.12, -h * 0.3, -dir * w * 0.2, -tuck)
+    limb(dir * w * 0.12, -h * 0.3, dir * w * r, -h * 0.2, 1.7)
+    blob(dir * w * (r + 0.12), -h * 0.2, w * 0.2, w * 0.11)
+  } else {
+    limb(-dir * w * 0.12 - step, -h * 0.3, -dir * w * 0.2 - step, -tuck)
+    limb(dir * w * 0.12 + step, -h * 0.3, dir * w * 0.2 + step, -tuck)
+    blob(-dir * w * 0.22 - step, -tuck + 0.4, w * 0.17, w * 0.09)
+    blob(dir * w * 0.24 + step, -tuck + 0.4, w * 0.17, w * 0.09)
+  }
+
+  // 身体 + 胸口的 D
+  ctx.beginPath()
+  ctx.moveTo(-w * 0.3, -h * 0.64)
+  ctx.quadraticCurveTo(-w * 0.38, -h * 0.45, -w * 0.26, -h * 0.28)
+  ctx.lineTo(w * 0.26, -h * 0.28)
+  ctx.quadraticCurveTo(w * 0.38, -h * 0.45, w * 0.3, -h * 0.64)
+  ctx.closePath()
+  ctx.fillStyle = suit
+  ctx.fill()
+  ctx.stroke()
+  ctx.fillStyle = '#ffffff'
+  ctx.font = `bold ${Math.round(h * 0.2)}px sans-serif`
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.fillText('D', dir * w * 0.02, -h * 0.46)
+
+  // 手臂
+  const swing = fighter.state === 'combo' ? Math.sin(time / 55) : 0
+  if (fighter.state === 'punch' || fighter.state === 'smash') {
+    const r = reach(fighter, fighter.state)
+    limb(-dir * w * 0.28, -h * 0.6, -dir * w * 0.42, -h * 0.44)
+    limb(dir * w * 0.28, -h * 0.6, dir * w * r, -h * (fighter.state === 'smash' ? 0.8 : 0.6), 1.7)
+    blob(dir * w * (r + 0.14), -h * (fighter.state === 'smash' ? 0.8 : 0.6), w * 0.17, w * 0.15)
+  } else if (fighter.state === 'cast' || fighter.state === 'dash') {
+    limb(-dir * w * 0.28, -h * 0.6, -dir * w * 0.46, -h * 0.4)
+    limb(dir * w * 0.28, -h * 0.6, dir * w * 0.8, -h * 0.66, 1.7)
+    blob(dir * w * 0.9, -h * 0.67, w * 0.15, w * 0.14)
+  } else if (fighter.state === 'combo') {
+    limb(-dir * w * 0.28, -h * 0.6, dir * w * (0.5 + swing * 0.4), -h * 0.56, 1.6)
+    limb(dir * w * 0.28, -h * 0.6, dir * w * (0.5 - swing * 0.4), -h * 0.62, 1.6)
+    blob(dir * w * (0.6 + swing * 0.4), -h * 0.56, w * 0.15, w * 0.14)
+    blob(dir * w * (0.6 - swing * 0.4), -h * 0.62, w * 0.15, w * 0.14)
+  } else {
+    // 叉腰
+    limb(-dir * w * 0.28, -h * 0.6, -dir * w * 0.5, -h * 0.48)
+    limb(-dir * w * 0.5, -h * 0.48, -dir * w * 0.3, -h * 0.36)
+    limb(dir * w * 0.28, -h * 0.6, dir * w * 0.5, -h * 0.48)
+    limb(dir * w * 0.5, -h * 0.48, dir * w * 0.3, -h * 0.36)
+  }
+
+  // 头
+  blob(0, -h * 0.8, w * 0.38, h * 0.17)
+  // 一大一小的白眼
+  const eyeY = -h * 0.83
+  const eyes = [
+    [dir * w * 0.02 - w * 0.13, w * 0.15],
+    [dir * w * 0.02 + w * 0.15, w * 0.11]
+  ]
+  for (const [ex, er] of eyes) {
+    ctx.fillStyle = '#ffffff'
+    ctx.beginPath()
+    ctx.arc(ex, eyeY, er, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    if (hurt) {
+      ctx.beginPath()
+      ctx.moveTo(ex - er * 0.5, eyeY - er * 0.5)
+      ctx.lineTo(ex + er * 0.5, eyeY + er * 0.5)
+      ctx.moveTo(ex + er * 0.5, eyeY - er * 0.5)
+      ctx.lineTo(ex - er * 0.5, eyeY + er * 0.5)
+      ctx.stroke()
+    } else {
+      ctx.fillStyle = '#111111'
+      ctx.beginPath()
+      ctx.arc(ex + dir * er * 0.3, eyeY, er * 0.45, 0, Math.PI * 2)
+      ctx.fill()
+    }
+  }
+  // 咧嘴：白牙一条
+  ctx.fillStyle = '#ffffff'
+  ctx.beginPath()
+  ctx.moveTo(-w * 0.2, -h * 0.74)
+  ctx.quadraticCurveTo(dir * w * 0.05, -h * 0.66, w * 0.24, -h * 0.75)
+  ctx.quadraticCurveTo(dir * w * 0.05, -h * 0.71, -w * 0.2, -h * 0.74)
+  ctx.closePath()
+  ctx.fill()
+  ctx.stroke()
+  ctx.restore()
 }
 
 /** 图片皮肤：把一张图按角色身高画出来；白底用正片叠底处理成透明 */
@@ -215,7 +355,8 @@ function imageDraw(src) {
 }
 
 const RAW_SKINS = [
-  {id: 'poop', name: '大便超人', draw: drawPoop},
+  {id: 'doodie', name: '红衣超人', draw: drawSuit},
+  {id: 'poop', name: '便便造型', draw: drawPoop},
   {id: 'round', name: '圆滚滚', draw: drawRound},
   {id: 'gold', name: '黄金便便', draw: drawGold}
   // 加新皮肤：在上面照抄一行；想用图片就写 {id: 'xxx', name: '名字', image: 'assets/xxx.png'}

@@ -1,5 +1,6 @@
-import {createFight, setInput, setSkin, step, snapshotOf, parseSnapshot, noteFor, EMPTY_INPUT, STEP, STAGE} from './logic.js'
+import {createFight, setInput, setSkin, step, snapshotOf, parseSnapshot, noteFor, EMPTY_INPUT, STEP, STAGE, SKILLS} from './logic.js'
 import {createFightView} from './view.js'
+import {createFightBot} from './bot.js'
 import {SKINS, DEFAULT_SKIN, isSkinId} from './skins.js'
 import {createHud, createCountdown, createLoop, fitBox} from '../../core/gamekit.js'
 import {el} from '../../core/ui.js'
@@ -22,6 +23,9 @@ const KEYMAP = {
   K: 'kick'
 }
 
+// 数字键放技能：1–9 是 1–9 号，0 是 10 号，- 是 11 号，= 是 12 号（终极大招）
+const SKILL_KEYS = {'1': 1, '2': 2, '3': 3, '4': 4, '5': 5, '6': 6, '7': 7, '8': 8, '9': 9, 0: 10, '-': 11, '=': 12}
+
 export function createInitial() {
   return {t: 'fight', winner: null}
 }
@@ -29,16 +33,18 @@ export function createInitial() {
 export function mount(container, ctx) {
   const hud = createHud(ctx)
   const canvas = el('canvas', {'aria-label': '大便超人对战舞台'})
-  const wrap = el('div', {class: 'stage'}, el('div', {class: 'fight-wrap'}, canvas))
-  const tip = el('div', {class: 'tiny muted fight-tip'}, '走：← →　跳：W / 空格　便便拳：J　黄金旋风腿：K')
+  const stageBox = el('div', {class: 'fight-wrap'}, canvas)
+  const skillPanel = el('div', {class: 'skill-panel'})
+  const wrap = el('div', {class: 'stage'}, el('div', {class: 'fight-row'}, stageBox, skillPanel))
+  const tip = el('div', {class: 'tiny muted fight-tip'}, '走：← →　跳：W / 空格　拳：J　脚：K　技能：数字键 1–9、0、-、=（或点右侧按钮）')
   container.append(hud.node, wrap, tip)
 
   const myRole = ctx.role
   const theirRole = myRole === 'host' ? 'guest' : 'host'
   const countdown = createCountdown(ctx, wrap)
   const view = createFightView(canvas)
-  // 舞台按可用高度定宽：不然画布会比舞台高，把下面的提示、皮肤栏和操作区盖住
-  const fit = fitBox(wrap.firstChild, {ratio: STAGE.h / STAGE.w})
+  // 舞台按可用高度定宽（右边给技能栏留出位置）：不然画布会比舞台高，把下面的提示、皮肤栏和操作区盖住
+  const fit = fitBox(stageBox, {ratio: STAGE.h / STAGE.w, box: wrap, reserve: () => skillPanel.offsetWidth + 8})
 
   // 强制横屏：手机竖着拿时盖一层提示，并且不接受本地输入（模拟照常跑，不拖累对方）
   const touch = Boolean(window.matchMedia?.('(pointer: coarse)').matches) || 'ontouchstart' in window
@@ -55,6 +61,7 @@ export function mount(container, ctx) {
 
   const input = {...EMPTY_INPUT}
   let inputDirty = false
+  let pendingSkill = 0
   // 皮肤只是外观：自己选自己的，选好记在本地，下次进来还是它
   let mySkin = isSkinId(store.get('fightSkin')) ? store.get('fightSkin') : DEFAULT_SKIN
 
@@ -63,6 +70,26 @@ export function mount(container, ctx) {
     input[name] = down
     inputDirty = true
   }
+
+  function pressSkill(n) {
+    if (!SKILLS[n - 1]) return
+    pendingSkill = n
+    inputDirty = true
+    ctx.audio.play('click')
+  }
+
+  // 技能栏：照原版右侧的数字按钮，1–12
+  const skillButtons = SKILLS.map((skill) => {
+    const name = el('span', {class: 'skill-btn__name'}, skill.name)
+    const button = el(
+      'button',
+      {class: `skill-btn ${skill.n === 1 ? 'is-first' : ''}`, type: 'button', title: `${skill.n} ${skill.name}`, onclick: () => pressSkill(skill.n)},
+      el('span', {class: 'skill-btn__n'}, String(skill.n)),
+      name
+    )
+    skillPanel.append(button)
+    return {button, name, shown: skill.name}
+  })
 
   const skinButtons = SKINS.map((skin) =>
     el(
@@ -121,6 +148,12 @@ export function mount(container, ctx) {
   )
 
   function onKeyDown(event) {
+    const skill = SKILL_KEYS[event.key]
+    if (skill) {
+      event.preventDefault()
+      if (!event.repeat) pressSkill(skill)
+      return
+    }
     const name = KEYMAP[event.key]
     if (!name) return
     event.preventDefault()
@@ -141,6 +174,10 @@ export function mount(container, ctx) {
 
   // 房主：权威模拟；客人：只等快照（先用开局站位画着）
   const fight = createFight()
+  // 房间里有人机时：它占客人座位，自己走近、出招
+  const bot = ctx.bot ? createFightBot({ctx, fight, level: ctx.bot.level}) : null
+  ctx.setBot?.(bot)
+
   let latest = null
   let ended = false
   let acc = 0
@@ -170,6 +207,21 @@ export function mount(container, ctx) {
     hud.setTurn(myRole === 'host' ? '你是红方' : '你是蓝方', true)
   }
 
+  /** 技能栏上的冷却：转好了显示招式名，冷却中显示剩余秒数 */
+  function updateSkillButtons(shown) {
+    const cd = shown.fighters[myRole].cd || []
+    for (const [index, skill] of SKILLS.entries()) {
+      const left = Number(cd[skill.n]) || 0
+      const item = skillButtons[index]
+      const text = left > 0 ? left.toFixed(1) : skill.name
+      if (item.shown !== text) {
+        item.shown = text
+        item.name.textContent = text
+        item.button.classList.toggle('is-cooling', left > 0)
+      }
+    }
+  }
+
   function finish(winner, note) {
     if (ended) return
     ended = true
@@ -186,9 +238,13 @@ export function mount(container, ctx) {
   function handleEvents(events) {
     for (const event of events) {
       if (event.startsWith('swing:')) ctx.audio.play('move')
+      else if (event.startsWith('skill:')) ctx.audio.play('rotate')
       else if (event.startsWith('hit:')) {
         ctx.audio.play('hit')
         ctx.haptics.buzz(12)
+      } else if (event === 'boom') {
+        ctx.audio.play('goal')
+        ctx.haptics.buzz(20)
       } else if (event.startsWith('jump:')) ctx.audio.play('rotate')
       else if (event.startsWith('land:')) ctx.audio.play('wall')
       else if (event.startsWith('over:')) finish(event.slice(5), noteFor(fight))
@@ -198,13 +254,18 @@ export function mount(container, ctx) {
   const loop = createLoop((dt) => {
     countdown.update()
     const now = performance.now()
+    const frame = blocked() ? {...EMPTY_INPUT} : {...input, skill: pendingSkill}
     if (ctx.isHost && !ended && ctx.live()) {
       setSkin(fight, myRole, mySkin)
+      bot?.update(dt)
       acc += dt / 1000
       let guard = 0
       while (acc >= STEP && guard++ < 5 && !ended) {
         acc -= STEP
-        setInput(fight, myRole, blocked() ? EMPTY_INPUT : input)
+        setInput(fight, myRole, frame)
+        // 这一步真的推进了，按键才算用掉；否则留到下一帧，别把按下的技能弄丢
+        pendingSkill = 0
+        frame.skill = 0
         handleEvents(step(fight))
         if (++stepCount % 2 === 0) ctx.send('fightstate', snapshotOf(fight))
       }
@@ -212,11 +273,14 @@ export function mount(container, ctx) {
     if (!ctx.isHost && !ended && ctx.live() && (inputDirty || now - lastInputSent > 150)) {
       inputDirty = false
       lastInputSent = now
-      ctx.send('fightin', {...(blocked() ? EMPTY_INPUT : input), skin: mySkin})
+      pendingSkill = 0
+      ctx.send('fightin', {...frame, skin: mySkin})
     }
     // 客人：自己刚换的皮肤先在本地生效，不等房主的快照回来
     if (!ctx.isHost && latest) latest.skins[myRole] = mySkin
-    view.draw(ctx.isHost ? fight : latest || fight, dt)
+    const shown = ctx.isHost ? fight : latest || fight
+    view.draw(shown, dt)
+    updateSkillButtons(shown)
     updateHud()
     rotate.hidden = !blocked()
   })
@@ -256,6 +320,8 @@ export function mount(container, ctx) {
       countdown.destroy()
       hud.destroy()
       fit()
+      bot?.destroy()
+      ctx.setBot?.(null)
       clearTimeout(bannerTimer)
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)

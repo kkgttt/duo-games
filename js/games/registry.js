@@ -34,6 +34,7 @@ export const GAMES = {
     desc: '消行把垃圾行塞给对手，别让方块顶到顶',
     tag: '对战',
     matchTarget: 2,
+    hasBot: true, // 有人机（js/games/blockbattle/bot.js）
     load: () => import('./blockbattle/index.js')
   },
   snake: {
@@ -67,10 +68,10 @@ export const GAMES = {
   fight: {
     id: 'fight',
     name: '大便超人',
-    desc: '横版格斗：走、跳、便便拳、黄金旋风腿，把对方的血条打空',
+    desc: '横版格斗：走、跳、拳脚，再放 11 种招式和终极大招',
     tag: '格斗',
     matchTarget: 2,
-    // 强制横屏；P1 暂无人机
+    hasBot: true, // 有人机（js/games/fight/bot.js）
     load: () => import('./fight/index.js')
   }
 }
