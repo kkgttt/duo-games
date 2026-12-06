@@ -78,6 +78,15 @@ export const GAMES = {
     lobbyPanel: fightLobbyPanel, // 准备阶段：挑 3 个技能（js/games/fight/lobby.js）
     botLoadout: () => pickBotLoadout(), // 人机自己挑 3 个
     load: () => import('./fight/index.js')
+  },
+  tank: {
+    id: 'tank',
+    name: '坦克动荡',
+    desc: '俯视角迷宫坦克对战：子弹撞墙会反弹，也会弹回来打到自己',
+    tag: '射击',
+    matchTarget: 2,
+    hasBot: true, // 有人机（js/games/tank/bot.js）
+    load: () => import('./tank/index.js')
   }
 }
 

@@ -62,6 +62,8 @@ export const ACTION_NAMES = [
   'buzz', // 反应力抢答：拍一下
   'fightin', // 大便超人：客人发按键状态
   'fightstate', // 大便超人：房主广播对战快照
+  'tankin', // 坦克动荡：客人发按键状态
+  'tankstate', // 坦克动荡：房主广播对战快照
   'rematch', // 再来一局请求/答复
   'swapfirst', // 交换先后手：请求/答复
   'loadout', // 准备阶段：客人把自己带的技能告诉房主
