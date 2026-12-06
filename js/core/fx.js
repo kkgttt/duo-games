@@ -21,7 +21,19 @@ if (canvas) {
   window.addEventListener('resize', resize)
 }
 
-const COLORS = ['#6c7bff', '#22d3ee', '#ff6ea8', '#ffc24b', '#3ddc97', '#ffffff']
+const COLORS = ['#7b88ff', '#2fdcff', '#ff7bb0', '#ffcb5c', '#45e3a0', '#ffffff']
+
+/** 圆角小药丸（用 arcTo 手画，旧内核也能跑） */
+function roundRect(x, y, w, h, r) {
+  ctx.beginPath()
+  ctx.moveTo(x + r, y)
+  ctx.arcTo(x + w, y, x + w, y + h, r)
+  ctx.arcTo(x + w, y + h, x, y + h, r)
+  ctx.arcTo(x, y + h, x, y, r)
+  ctx.arcTo(x, y, x + w, y, r)
+  ctx.closePath()
+  ctx.fill()
+}
 
 function loop() {
   raf = 0
@@ -40,7 +52,7 @@ function loop() {
     ctx.translate(p.x, p.y)
     ctx.rotate(p.rot)
     ctx.fillStyle = p.color
-    if (p.shape === 'rect') ctx.fillRect(-p.size / 2, -p.size / 4, p.size, p.size / 2)
+    if (p.shape === 'pill') roundRect(-p.size / 2, -p.size / 4, p.size, p.size / 2, p.size / 4)
     else {
       ctx.beginPath()
       ctx.arc(0, 0, p.size / 2, 0, Math.PI * 2)
@@ -73,7 +85,7 @@ export const fx = {
         vr: (Math.random() - 0.5) * 0.3,
         life: 70 + Math.random() * 50,
         color: COLORS[(Math.random() * COLORS.length) | 0],
-        shape: Math.random() > 0.35 ? 'rect' : 'dot'
+        shape: Math.random() > 0.35 ? 'pill' : 'dot'
       })
     }
     ensureLoop()
