@@ -749,18 +749,31 @@
   animation: pop 240ms var(--ease-spring) both;
 }
 
-.chat__emote-bubble {
-  position: fixed;
-  left: 50%;
-  top: 36%;
-  transform: translate(-50%, -50%);
-  padding: 14px 22px;
-  border-radius: var(--radius-lg);
-  background: rgba(20, 26, 52, 0.92);
-  border: 1px solid var(--line-strong);
-  font-size: 26px;
+/* 表情也走顶部气泡，只是字号大一点：不再弹屏幕中央的大气泡挡住棋盘 */
+.chat__bubble--emote {
+  font-size: 18px;
   font-weight: 700;
-  z-index: 46;
-  pointer-events: none;
-  animation: pop 260ms var(--ease-spring) both;
+}
+
+.chat__sent {
+  margin: 0 4px;
+  font-size: 11px;
+  font-style: normal;
+  color: var(--green);
+  opacity: 0.85;
+}
+
+/* 手机：面板改成底部抽屉，不再盖住棋盘 */
+@media (max-width: 720px) {
+  .chat__panel {
+    position: fixed;
+    top: auto;
+    right: 0;
+    left: 0;
+    bottom: 0;
+    width: auto;
+    max-height: 62vh;
+    padding-bottom: calc(12px + var(--safe-b));
+    border-radius: var(--radius-lg) var(--radius-lg) 0 0;
+  }
 }

@@ -16,6 +16,13 @@ import {
   guesserOf
 } from '../js/games/drawguess/logic.js'
 import {WORDS, pickWord} from '../js/games/drawguess/words.js'
+import {
+  createWordLink,
+  onState as linkOnState,
+  onWord as linkOnWord,
+  needsWord,
+  hostShouldSendWord
+} from '../js/games/drawguess/wordlink.js'
 
 test('猜词归一化：忽略大小写、空格和标点', () => {
   assert.equal(normalize(' Ice Cream '), 'icecream')
@@ -129,4 +136,53 @@ test('题库非空且不重复出题', () => {
     used.push(picked.w)
   }
   assert.ok(pickWord(WORDS.map((w) => w.w)), '全部用完后仍能出题')
+})
+
+/* ---------------- 画手拿词（wordlink） ---------------- */
+
+const drawing = (round, drawer = 'guest') => ({phase: 'drawing', round, drawer})
+
+test('拿词：动作先到、状态后到时不能把词清掉（旧 bug）', () => {
+  let link = createWordLink()
+  link = linkOnWord(link, {word: '西瓜', round: 2}) // 动作先到
+  link = linkOnState(link, drawing(2)) // 状态后到
+  assert.equal(link.word, '西瓜')
+  assert.equal(link.round, 2)
+})
+
+test('拿词：状态先到、动作后到也能拿到词', () => {
+  let link = createWordLink()
+  link = linkOnState(link, drawing(2))
+  assert.equal(link.word, null)
+  link = linkOnWord(link, {word: '西瓜', round: 2})
+  assert.equal(link.word, '西瓜')
+})
+
+test('拿词：换回合或离开绘画阶段就丢词', () => {
+  let link = linkOnWord(createWordLink(), {word: '西瓜', round: 2})
+  assert.equal(linkOnState(link, drawing(3)).word, null, '换回合')
+  assert.equal(linkOnState(link, {phase: 'roundEnd', round: 2}).word, null, '回合结束')
+  assert.equal(linkOnState(link, {phase: 'idle', round: 2}).word, null, '回到准备')
+  // 上一回合迟到的词，在新回合状态下会被丢掉
+  link = linkOnWord(createWordLink(), {word: '旧词', round: 1})
+  assert.equal(linkOnState(link, drawing(2)).word, null)
+})
+
+test('拿词：画手缺词时才主动要词', () => {
+  const empty = createWordLink()
+  const have = linkOnWord(createWordLink(), {word: '西瓜', round: 2})
+  assert.equal(needsWord(empty, drawing(2), {isHost: false, role: 'guest'}), true)
+  assert.equal(needsWord(have, drawing(2), {isHost: false, role: 'guest'}), false)
+  assert.equal(needsWord(empty, drawing(2, 'host'), {isHost: false, role: 'guest'}), false, '自己是猜词方')
+  assert.equal(needsWord(empty, drawing(2), {isHost: true, role: 'host'}), false, '房主自己就是画手')
+  assert.equal(needsWord(empty, {phase: 'roundEnd', round: 2}, {isHost: false, role: 'guest'}), false)
+  assert.equal(needsWord(have, drawing(3), {isHost: false, role: 'guest'}), true, '回合号对不上也要要词')
+})
+
+test('拿词：房主在画手确认前持续重发，确认后停止', () => {
+  assert.equal(hostShouldSendWord(drawing(2), {drawerIsGuest: true, acked: false}), true)
+  assert.equal(hostShouldSendWord(drawing(2), {drawerIsGuest: true, acked: true}), false)
+  assert.equal(hostShouldSendWord(drawing(2, 'host'), {drawerIsGuest: false, acked: false}), false, '画手是房主自己')
+  assert.equal(hostShouldSendWord({phase: 'roundEnd', round: 2}, {drawerIsGuest: true, acked: false}), false)
+  assert.equal(hostShouldSendWord(null, {drawerIsGuest: true, acked: false}), false)
 })

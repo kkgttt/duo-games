@@ -92,13 +92,11 @@ export function createChat(ctx) {
   const badge = el('span', {class: 'chat__badge', hidden: true}, '0')
   const button = el('button', {class: 'chat__fab', title: '聊天', onclick: () => toggle()}, '💬', badge)
   const bubble = el('div', {class: 'chat__bubble', hidden: true})
-  const emoteBubble = el('div', {class: 'chat__emote-bubble', hidden: true})
-  const node = el('div', {class: 'chat'}, bubble, emoteBubble, button, panel)
+  const node = el('div', {class: 'chat'}, bubble, button, panel)
 
   let open = false
   let unread = 0
   let bubbleTimer = 0
-  let emoteTimer = 0
 
   function toggle(next) {
     open = next === undefined ? !open : Boolean(next)
@@ -109,6 +107,11 @@ export function createChat(ctx) {
       log.scrollTop = log.scrollHeight
       input.focus()
     }
+  }
+
+  /** 小屏上发完就收起面板，别让它盖住棋盘 */
+  function autoClose() {
+    if (open && window.innerWidth <= 720) toggle(false)
   }
 
   function playerOf(userId) {
@@ -123,46 +126,44 @@ export function createChat(ctx) {
       'div',
       {class: `chat__row ${mine ? 'chat__row--mine' : ''}`},
       el('span', {class: 'chat__avatar'}, player.avatar),
-      el(
-        'span',
-        {class: `chat__text ${isEmote ? 'chat__text--emote' : ''}`},
-        isEmote ? content : content
-      )
+      el('span', {class: `chat__text ${isEmote ? 'chat__text--emote' : ''}`}, content),
+      // 自己发的消息给个「已发送」标记，确认确实发出去了
+      mine ? el('i', {class: 'chat__sent', title: '已发送'}, '✓') : null
     )
     log.append(row)
     while (log.children.length > MAX_ROWS) log.firstChild.remove()
     log.scrollTop = log.scrollHeight
   }
 
-  function showBubble(text) {
+  /** 顶部气泡：文字和表情都用它（表情只是字号大一点），不再弹屏幕中央的大气泡挡棋盘 */
+  function showBubble(text, {ms = 2600, emote = false} = {}) {
     bubble.textContent = text
+    bubble.className = emote ? 'chat__bubble chat__bubble--emote' : 'chat__bubble'
     bubble.hidden = false
     bubble.style.animation = 'none'
     void bubble.offsetWidth
     bubble.style.animation = ''
     clearTimeout(bubbleTimer)
-    bubbleTimer = setTimeout(() => (bubble.hidden = true), 2600)
-  }
-
-  function showEmote(item) {
-    emoteBubble.textContent = `${item.emoji} ${item.label}`
-    emoteBubble.hidden = false
-    emoteBubble.style.animation = 'none'
-    void emoteBubble.offsetWidth
-    emoteBubble.style.animation = ''
-    clearTimeout(emoteTimer)
-    emoteTimer = setTimeout(() => (emoteBubble.hidden = true), 1800)
+    bubbleTimer = setTimeout(() => (bubble.hidden = true), ms)
   }
 
   function receive(userId, content, isEmote) {
     appendRow(userId, content, isEmote)
-    if (isEmote) showEmote(EMOTES.find((item) => content.startsWith(item.emoji)) || {emoji: content, label: ''})
-    if (!open && userId !== ctx.selfId) {
+    if (open) return // 面板开着：记录里已经能看到
+    const mine = userId === ctx.selfId
+    const who = mine ? '我' : playerOf(userId).avatar
+    if (!mine) {
       unread += 1
       badge.textContent = String(unread)
       badge.hidden = false
-      const player = playerOf(userId)
-      showBubble(`${player.avatar} ${content}`)
+    }
+    if (isEmote) {
+      showBubble(`${who} ${content}`, {ms: 1400, emote: true})
+    } else if (mine) {
+      // 自己发的也给个气泡：不然面板一关就不知道发没发出去
+      showBubble(`我：${content}`, {ms: 1500})
+    } else {
+      showBubble(`${who} ${content}`)
     }
   }
 
@@ -171,6 +172,7 @@ export function createChat(ctx) {
     if (!text) return
     if (preset === undefined) input.value = ''
     ctx.send('chat', {text})
+    autoClose()
     receive(ctx.selfId, text, false)
     ctx.audio?.play('click')
   }
@@ -179,6 +181,7 @@ export function createChat(ctx) {
     const item = EMOTES.find((entry) => entry.id === id)
     if (!item) return
     ctx.send('emote', {id})
+    autoClose()
     receive(ctx.selfId, `${item.emoji} ${item.label}`, true)
     ctx.audio?.play('ready')
   }
@@ -198,7 +201,6 @@ export function createChat(ctx) {
     },
     destroy() {
       clearTimeout(bubbleTimer)
-      clearTimeout(emoteTimer)
       clear(node)
       node.remove()
     }

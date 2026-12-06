@@ -49,6 +49,8 @@ export const ACTION_NAMES = [
   'ink', // 你画我猜：笔画
   'inkclear', // 你画我猜：清空画板
   'word', // 你画我猜：房主把答案发给画手
+  'wordreq', // 你画我猜：画手没拿到答案，向房主要
+  'wordack', // 你画我猜：画手确认收到答案
   'guess', // 你画我猜：猜词
   'guessres', // 你画我猜：猜词结果广播
   'garbage', // 方块对战：给对方塞垃圾行
