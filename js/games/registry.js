@@ -44,6 +44,25 @@ export const GAMES = {
     matchTarget: 2,
     hasBot: true, // 有人机（js/games/snake/bot.js）
     load: () => import('./snake/index.js')
+  },
+  memory: {
+    id: 'memory',
+    name: '记忆翻牌',
+    desc: '轮流翻两张牌，图案一样就得分并继续翻，不一样换对方',
+    tag: '回合制',
+    matchTarget: 2,
+    hasBot: true, // 有人机（js/games/memory/bot.js）
+    hasFirstMover: true, // 有先后手（谁先翻；准备阶段可交换）
+    load: () => import('./memory/index.js')
+  },
+  react: {
+    id: 'react',
+    name: '反应力抢答',
+    desc: '灯变绿再拍，抢先拍的人得分；拍早了算抢跑扣分',
+    tag: '反应',
+    matchTarget: 2,
+    hasBot: true, // 有人机（js/games/react/bot.js）
+    load: () => import('./react/index.js')
   }
 }
 

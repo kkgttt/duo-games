@@ -274,6 +274,161 @@
   height: 100%;
 }
 
+/* 记忆翻牌：4×4 网格，每张牌用 padding-top 撑成正方形（不依赖 aspect-ratio） */
+.memory-wrap {
+  position: relative;
+  width: min(100%, 68vh);
+}
+
+.memory-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 8px;
+  width: 100%;
+}
+
+.memory-card {
+  position: relative;
+  padding: 0;
+  border: 0;
+  background: none;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.memory-card::before {
+  content: '';
+  display: block;
+  padding-top: 100%;
+}
+
+.memory-card:active {
+  transform: scale(0.95);
+}
+
+.memory-card__inner {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  box-shadow: var(--shadow-sm);
+  transition: transform var(--dur) var(--ease-spring), background var(--dur), border-color var(--dur);
+}
+
+.memory-card.is-open .memory-card__inner {
+  background: #f7f8fc;
+  border-color: rgba(255, 255, 255, 0.75);
+  transform: scale(1.04);
+}
+
+.memory-card.is-matched .memory-card__inner {
+  background: rgba(69, 227, 160, 0.2);
+  border-color: rgba(69, 227, 160, 0.6);
+}
+
+.memory-card.is-matched {
+  cursor: default;
+}
+
+.memory-card__face {
+  font-size: 28px;
+  line-height: 1;
+}
+
+.memory-tip {
+  text-align: center;
+}
+
+/* 反应力抢答：一个大圆按钮当「拍」的按钮 */
+.react-wrap {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+}
+
+.react-box {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 12px;
+  width: min(100%, 420px);
+}
+
+.react-pad {
+  position: relative;
+  width: min(64vw, 42vh);
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle at 50% 35%, #3a2a5c 0%, #1b1436 100%);
+  box-shadow: var(--shadow), inset 0 2px 0 rgba(255, 255, 255, 0.12);
+  color: var(--text-dim);
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform var(--dur-fast) var(--ease-out), background var(--dur), color var(--dur), box-shadow var(--dur);
+}
+
+.react-pad::before {
+  content: '';
+  display: block;
+  padding-top: 100%;
+}
+
+.react-pad__label,
+.react-pad__sub {
+  position: absolute;
+  left: 0;
+  right: 0;
+  text-align: center;
+}
+
+.react-pad__label {
+  top: 36%;
+  font-size: 26px;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+}
+
+.react-pad__sub {
+  top: 58%;
+  font-size: 13px;
+  opacity: 0.8;
+}
+
+.react-pad.is-go {
+  background: radial-gradient(circle at 50% 35%, #7dffc4 0%, #1fbf80 100%);
+  color: #05261a;
+  box-shadow: 0 0 46px rgba(69, 227, 160, 0.75), var(--shadow);
+}
+
+.react-pad.is-over {
+  opacity: 0.6;
+  cursor: default;
+}
+
+.react-pad.is-tapped {
+  transform: scale(0.94);
+}
+
+.react-pad__last {
+  min-height: 1.5em;
+  font-size: 14px;
+  color: var(--text-dim);
+}
+
+.react-tip {
+  text-align: center;
+}
+
 /* 你画我猜 */
 .draw-wrap {
   display: flex;
@@ -575,6 +730,14 @@
   .word-box {
     font-size: 16px;
     padding: 6px 10px;
+  }
+
+  .memory-card__face {
+    font-size: 22px;
+  }
+
+  .react-pad__label {
+    font-size: 21px;
   }
 }
 

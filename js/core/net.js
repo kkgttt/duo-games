@@ -58,6 +58,8 @@ export const ACTION_NAMES = [
   'puck', // 冰球：房主广播球状态
   'snakein', // 贪吃蛇：客人发方向
   'snakestate', // 贪吃蛇：房主广播整张地图快照
+  'flip', // 记忆翻牌：翻一张牌
+  'buzz', // 反应力抢答：拍一下
   'rematch', // 再来一局请求/答复
   'swapfirst', // 交换先后手：请求/答复
   'emote', // 小表情
