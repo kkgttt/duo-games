@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {SIZE, EMPTY, BLACK, WHITE, createState, applyMove, undoLast, canUndo, applyUndo, checkWin, inBounds} from '../js/games/gomoku/logic.js'
+import {SIZE, EMPTY, BLACK, WHITE, createState, applyMove, undoLast, canUndo, applyUndo, checkWin, inBounds, stoneOf} from '../js/games/gomoku/logic.js'
 
 test('初始状态：空棋盘、房主先行', () => {
   const state = createState()
@@ -151,4 +151,31 @@ test('inBounds 边界判断', () => {
   assert.equal(inBounds(SIZE - 1, SIZE - 1), true)
   assert.equal(inBounds(SIZE, 0), false)
   assert.equal(inBounds(0, -1), false)
+})
+
+test('先后手：默认房主先手；交换后客人先手并执黑', () => {
+  const base = createState()
+  assert.equal(base.turn, 'host')
+  assert.equal(base.first, 'host')
+  assert.equal(stoneOf('host'), BLACK)
+  assert.equal(stoneOf('guest'), WHITE)
+
+  const swapped = createState({first: 'guest'})
+  assert.equal(swapped.turn, 'guest')
+  assert.equal(swapped.first, 'guest')
+  assert.equal(stoneOf('guest', swapped.first), BLACK, '先手执黑')
+  assert.equal(stoneOf('host', swapped.first), WHITE)
+
+  // 客人先手时：房主不能抢，客人落的是黑子
+  const early = applyMove(swapped, 'host', 7, 7)
+  assert.equal(early.ok, false)
+  const good = applyMove(swapped, 'guest', 7, 7)
+  assert.equal(good.ok, true)
+  assert.equal(good.state.board[7 * SIZE + 7], BLACK)
+  assert.equal(good.state.turn, 'host')
+
+  // 交换先后手不影响悔棋规则
+  const after = applyMove(good.state, 'host', 7, 8)
+  assert.equal(after.ok, true)
+  assert.equal(after.state.board[7 * SIZE + 8], WHITE)
 })

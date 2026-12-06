@@ -7,6 +7,7 @@ export const GAMES = {
     tag: '回合制',
     matchTarget: 2,
     hasBot: true, // 有人机（js/games/gomoku/bot.js）
+    hasFirstMover: true, // 有先后手（准备阶段可交换）
     load: () => import('./gomoku/index.js')
   },
   airhockey: {
@@ -24,6 +25,7 @@ export const GAMES = {
     desc: '一人画、一人猜，轮流上场，猜得越快分越高',
     tag: '创意',
     matchTarget: 2,
+    hasFirstMover: true, // 有先后手（谁先画；准备阶段可交换）
     load: () => import('./drawguess/index.js')
   },
   blockbattle: {

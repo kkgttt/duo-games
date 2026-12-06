@@ -531,6 +531,14 @@ function renderRoom(st) {
   const guest = players.find((p) => !p.isHost && p.online) || null
   const me = players.find((p) => p.isSelf)
   const game = GAMES[st.game]
+  // 这款游戏有先后手的话，座位上标出谁先手
+  const hasFirst = Boolean(game.hasFirstMover)
+  const first = session.firstMover
+  const orderText = (player) => {
+    if (!hasFirst || !player) return ''
+    const role = player.isHost ? 'host' : 'guest'
+    return first === role ? ' · 先手' : ' · 后手'
+  }
 
   const seat = (player, role, emptyText) => {
     if (!player) {
@@ -548,7 +556,11 @@ function renderRoom(st) {
       el('div', {class: `avatar avatar--lg ${player.isHost ? '' : 'avatar--guest'}`}, player.avatar),
       el('div', {class: 'seat__name'}, player.name + (player.isSelf ? '（你）' : '')),
       el('div', {class: 'seat__role'}, role),
-      el('div', {class: 'seat__state'}, player.isHost ? '房主' : player.isBot ? '人机 · 已准备' : player.ready ? '已准备' : '未准备')
+      el(
+        'div',
+        {class: 'seat__state'},
+        (player.isHost ? '房主' : player.isBot ? '人机 · 已准备' : player.ready ? '已准备' : '未准备') + orderText(player)
+      )
     )
   }
 
@@ -617,6 +629,13 @@ function renderRoom(st) {
         },
         ready ? '取消准备' : '我准备好了'
       )
+    )
+  }
+
+  // 交换先后手：一人提出，双方同意（只有有先后手的游戏、准备阶段才显示）
+  if (session.canSwapFirst()) {
+    actions.push(
+      el('button', {class: 'btn btn--block', onclick: () => session.requestSwapFirst()}, '⇄ 交换先后手')
     )
   }
 

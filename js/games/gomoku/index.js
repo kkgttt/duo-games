@@ -4,8 +4,10 @@ import {createGomokuBot} from './bot.js'
 import {createHud, createCountdown, createLoop, burstAt, fitBox} from '../../core/gamekit.js'
 import {el, toast} from '../../core/ui.js'
 
-export function createInitial() {
-  return createState()
+export function createInitial(ctx) {
+  // 准备阶段双方同意交换先后手后，房间状态里的 first 会变成 'guest'
+  const first = ctx?.room?.()?.first === 'guest' ? 'guest' : 'host'
+  return createState({first})
 }
 
 export function mount(container, ctx) {
@@ -31,7 +33,7 @@ export function mount(container, ctx) {
 
   function noteFor(next) {
     if (next.winner === 'draw') return '棋盘下满了，不分胜负'
-    return stoneOf(next.winner) === BLACK ? '黑方五子连珠' : '白方五子连珠'
+    return stoneOf(next.winner, next.first) === BLACK ? '黑方五子连珠' : '白方五子连珠'
   }
 
   function updateHud() {
