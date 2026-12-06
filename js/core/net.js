@@ -56,6 +56,8 @@ export const ACTION_NAMES = [
   'garbage', // 方块对战：给对方塞垃圾行
   'topout', // 方块对战：自己顶出
   'puck', // 冰球：房主广播球状态
+  'snakein', // 贪吃蛇：客人发方向
+  'snakestate', // 贪吃蛇：房主广播整张地图快照
   'rematch', // 再来一局请求/答复
   'swapfirst', // 交换先后手：请求/答复
   'emote', // 小表情

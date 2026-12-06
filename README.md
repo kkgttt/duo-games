@@ -5,6 +5,8 @@
 - 首批 4 款游戏：五子棋（回合制）、桌面冰球（实时物理）、你画我猜（创意）、方块对战（实时对战）
 - 联机：静态网站 + WebRTC 点对点，信令走公共 Nostr 中继，**零后端**
 - 房主权威：`trystero` 的 `roles()` 插件让房主成为可验证的唯一权威写者，客人无法伪造棋盘 / 比分 / 开始指令
+- 人机：一个人也能玩——房主可以加一个「虚拟客人」占客人座位，大厅另有「单人练习」入口（见下文「人机」）
+- 先后手：带先后手的游戏（五子棋、你画我猜）在准备阶段可以交换先后手，一人提出、双方同意（见下文「交换先后手」）
 - 画面：2D 扁平 + Canvas 2D 渲染 + 统一设计系统 + WebAudio 合成音效，无外部美术 / 音频素材
 
 ## 本地运行
@@ -64,15 +66,17 @@ js/
   main.js             大厅、房间、结算视图与启动流程
   core/
     net.js            trystero 房间封装（状态、事件、错误、ping）
-    room.js           房间会话：准备 / 开始 / 结束 / 再来一局 / 断线处理
+    room.js           房间会话：准备 / 开始 / 结束 / 再来一局 / 断线处理 / 交换先后手
+    bot.js            人机（虚拟客人）：难度档、本地用户状态仓库
     gamekit.js        画布适配、rAF 循环、信息条、倒计时
     audio.js fx.js haptics.js ui.js router.js storage.js art.js
   games/
-    registry.js       游戏注册表
+    registry.js       游戏注册表（matchTarget / hasBot / hasFirstMover）
     gomoku/ airhockey/ drawguess/ blockbattle/
       logic.js        纯逻辑（可单测）
       view.js         Canvas 绘制
       index.js        模块入口：createInitial + mount
+      bot.js          人机 AI（只有带人机的游戏才有）
 vendor/trystero/      固定版本的联机库（MIT）
 tools/serve.mjs       零依赖静态服务器
 tests/                node --test 单测
@@ -83,11 +87,13 @@ tests/                node --test 单测
 | 数据 | 载体 | 谁能写 |
 | --- | --- | --- |
 | 昵称 / 头像 / 准备状态 | `makeUserState('profile')` | 本人 |
-| 房间阶段 / 游戏 / 比分 / 回合 | `makeState('room')` | 房主 |
+| 房间阶段 / 游戏 / 比分 / 回合 / 先后手 `first` | `makeState('room')` | 房主 |
 | 权威对局状态（棋盘、题面掩码、比分） | `makeState('game')` | 房主 |
 | 自己的棋盘快照、球拍位置 | `makeUserState('board' / 'paddle')` | 本人 |
 | 落子、笔画、垃圾行、猜词、球状态、表情 | `makeAction` | 按需限制 |
 | 你画我猜的答案 | `makeAction('word')` + `{target}` | 房主只发给画手 |
+| 交换先后手的请求 / 答复 | `makeAction('swapfirst')` | 双方 |
+| 人机的动作 / 用户状态 | `ctx.botSend` / 本地 `createBotStore` | 人机（只在房主本机，不走网络） |
 
 ## 兼容性（微信内置浏览器等旧内核）
 
@@ -242,6 +248,39 @@ window.__duoTurnEndpoints = ['https://turn.你的域名.com/turn']
 - 次数用完、对局结束后按钮不可用
 
 规则在 `js/games/gomoku/logic.js`（`UNDO_LIMIT`、`canUndo`、`applyUndo`），有单测覆盖。
+
+## 人机（单人练习）
+
+一个人也能玩：人机是**房主端本地生成的一个虚拟客人**，占客人座位、自动准备，它的动作走和真实对端一样的入口，所以联机层和对局逻辑都不用改。
+
+- **大厅「单人练习」**：把模式切到「单人练习」再选游戏，进房间时自动带上人机。
+- **房间里添加**：房主在准备阶段点「🤖 添加人机」。真人朋友进来时人机自动让位。
+- **难度**：「普通 / 困难」两档（`js/core/bot.js` 的 `BOT_LEVELS`），在房间准备阶段切换。
+- **支持哪些游戏**：看 `js/games/registry.js` 里的 `hasBot`。目前是五子棋和桌面冰球；没有人机的游戏会显示「这款游戏暂无人机」。
+- **AI 在哪**：各游戏自己的 `js/games/<id>/bot.js`，纯逻辑选点 / 选目标 + 一个很薄的外壳（想一下再出手）。
+
+对局模块通过 `ctx` 用到的人机接口：
+
+| 接口 | 作用 |
+| --- | --- |
+| `ctx.bot` | 当前人机 `{id, level}`；没有人机时为 `null` |
+| `ctx.setBot(brain)` | 登记这款游戏的 AI（需要提供 `update()` / `onAction()` / `destroy()`） |
+| `ctx.botSend(name, data)` | 人机发动作，和真实对端走同一个 `handleAction` 入口 |
+| `ctx.botUserState(namespace, value)` | 人机写自己的「用户状态」（球拍位置等），游戏照常从 `ctx.userState().get(botId)` 读 |
+
+人机在本机，没有网络延迟（连接条显示 0ms）。
+
+## 交换先后手
+
+带先后手的游戏（`registry.js` 里 `hasFirstMover: true`：五子棋、你画我猜）在**准备阶段**会显示「⇄ 交换先后手」：
+
+- 一人提出 → 对方弹窗选「同意 / 拒绝」 → 同意后由**房主统一执行**，把房间状态里的 `first` 在 `host` / `guest` 之间翻转
+- 拒绝就什么都不变；只有准备阶段能换，开局后按钮不显示
+- 对局模块在 `createInitial(ctx)` 里读 `ctx.room().first` 决定这一局谁先手
+- 走 `makeAction('swapfirst')`（请求 / 答复），不改对局状态
+- 房间里只有人机时不用问，人机直接同意
+
+相关代码：`js/core/room.js`（`firstMover` / `canSwapFirst` / `requestSwapFirst` / `onSwapFirst` / `applySwapFirst`）、`js/main.js`（准备阶段按钮与座位上的「先手 / 后手」标记）。
 
 ## TURN 凭证自动续期
 

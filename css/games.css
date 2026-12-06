@@ -254,6 +254,26 @@
   height: 100%;
 }
 
+/* 贪吃蛇：和五子棋一样用 padding-top 撑出正方形（不依赖 aspect-ratio） */
+.snake-wrap {
+  position: relative;
+  width: min(100%, 68vh);
+}
+
+.snake-wrap::before {
+  content: '';
+  display: block;
+  padding-top: 100%;
+}
+
+.snake-wrap canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
 /* 你画我猜 */
 .draw-wrap {
   display: flex;
