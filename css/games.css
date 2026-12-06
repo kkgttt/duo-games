@@ -653,6 +653,51 @@
   }
 }
 
+/* 坦克动荡：俯视角迷宫，15:9 的舞台（用 padding-top 撑比例，不依赖 aspect-ratio） */
+.tank-wrap {
+  position: relative;
+  width: min(100%, calc(64vh * 100 / 60));
+}
+
+.tank-wrap::before {
+  content: '';
+  display: block;
+  padding-top: 60%;
+}
+
+.tank-wrap canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.tank-controls {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.tank-controls .dpad {
+  margin: 0;
+  grid-template-columns: repeat(3, 58px);
+  grid-template-rows: repeat(2, 46px);
+  gap: 6px;
+}
+
+.tank-fire {
+  min-width: 84px;
+  min-height: 84px;
+  border-radius: 50%;
+  font-size: 17px;
+}
+
+.tank-tip {
+  text-align: center;
+}
+
 /* 贪吃蛇：十字方向键（上单独一行，左下右一行），比四个键排成一条好按 */
 .dpad {
   display: grid;

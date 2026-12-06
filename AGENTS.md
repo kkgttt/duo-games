@@ -1,6 +1,6 @@
 # AGENTS.md
 
-双人小游戏合集（duo-games）：纯静态站 + WebRTC 点对点的双人对战（五子棋 / 桌面冰球 / 你画我猜 / 方块对战 / 贪吃蛇对战 / 记忆翻牌 / 反应力抢答 / 大便超人）。无后端、无 npm 依赖、无构建框架；建房 → 发链接 → 对方准备 → 房主开始 → 结算 → 再来一局。带人机（房主本机的虚拟客人，可以单人练习），带先后手的游戏在准备阶段可以交换先后手。
+双人小游戏合集（duo-games）：纯静态站 + WebRTC 点对点的双人对战（五子棋 / 桌面冰球 / 你画我猜 / 方块对战 / 贪吃蛇对战 / 记忆翻牌 / 反应力抢答 / 大便超人 / 坦克动荡）。无后端、无 npm 依赖、无构建框架；建房 → 发链接 → 对方准备 → 房主开始 → 结算 → 再来一局。带人机（房主本机的虚拟客人，可以单人练习），带先后手的游戏在准备阶段可以交换先后手。
 
 ## Setup commands
 
@@ -64,6 +64,7 @@
 | 记忆翻牌 | `js/games/memory/*` + `tests/memory.test.mjs` | 回合制、有先后手；牌面在权威状态里，客人发 `flip` |
 | 反应力抢答 | `js/games/react/*` + `tests/react.test.mjs` | 按房主时钟亮灯；客人发 `buzz`，房主判定先后 |
 | 大便超人 | `js/games/fight/*` + `tests/fight.test.mjs` | 横版格斗，强制横屏；12 个招式在 `logic.js` 的 `SKILLS`，准备阶段各挑 3 个带上（`loadout.js` / `lobby.js`，走 `loadout` 动作同步），另有格挡 / 完美格挡 / 闪避 / 顿帧；皮肤在 `skins.js`（加皮肤只改这张表）；客人发 `fightin`（含技能槽和自带技能），房主广播 `fightstate`（含飞行物、冷却、护盾和格挡 / 闪避效果） |
+| 坦克动荡 | `js/games/tank/*` + `tests/tank.test.mjs` | 俯视角迷宫射击；迷宫按种子生成（`buildMaze`，左右对称、保证连通），快照只带种子；子弹撞墙反弹、会打到自己；客人发 `tankin`，房主广播 `tankstate` |
 | 样式 | `css/*.css` | `games.css` 分段，各游戏只改自己那段 |
 | 第三方 | `vendor/**` | 不要动 |
 | 工具与部署辅助 | `tools/` `server/turn-worker.js` `package.json` | |
@@ -81,7 +82,7 @@
 
 ## Testing instructions
 
-- `node --test "tests/*.test.mjs"`（`node:test`，当前 169 项全过）。
+- `node --test "tests/*.test.mjs"`（`node:test`，当前 192 项全过）。
 - 新增或修改规则必须补单测；提交前全部测试通过。
 - 本机双端验证：同一浏览器开两个标签时，第二个标签的链接要加 `&identity=none`，否则会被当成房主。
 
