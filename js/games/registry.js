@@ -63,6 +63,15 @@ export const GAMES = {
     matchTarget: 2,
     hasBot: true, // 有人机（js/games/react/bot.js）
     load: () => import('./react/index.js')
+  },
+  fight: {
+    id: 'fight',
+    name: '大便超人',
+    desc: '横版格斗：走、跳、便便拳、黄金旋风腿，把对方的血条打空',
+    tag: '格斗',
+    matchTarget: 2,
+    // 强制横屏；P1 暂无人机
+    load: () => import('./fight/index.js')
   }
 }
 

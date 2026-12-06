@@ -1,0 +1,267 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  STAGE,
+  FIGHTER,
+  STEP,
+  ROUND_MS,
+  ATTACKS,
+  EMPTY_INPUT,
+  attackDuration,
+  createFight,
+  setInput,
+  step,
+  noteFor,
+  snapshotOf,
+  parseSnapshot
+} from '../js/games/fight/logic.js'
+
+function press(fight, role, input) {
+  assert.equal(setInput(fight, role, {...EMPTY_INPUT, ...input}), true)
+}
+
+function run(fight, seconds) {
+  const events = []
+  const steps = Math.round(seconds / STEP)
+  for (let i = 0; i < steps; i++) events.push(...step(fight))
+  return events
+}
+
+/** 把两人摆到相距 distance 的位置 */
+function face(fight, distance = 10) {
+  fight.fighters.host.x = 40
+  fight.fighters.guest.x = 40 + distance
+  return fight
+}
+
+test('开局：房主在左朝右、客人在右朝左，满血，60 秒', () => {
+  const fight = createFight()
+  const {host, guest} = fight.fighters
+  assert.equal(host.x, 30)
+  assert.equal(guest.x, 70)
+  assert.equal(host.facing, 1)
+  assert.equal(guest.facing, -1)
+  assert.equal(host.hp, FIGHTER.maxHp)
+  assert.equal(guest.hp, FIGHTER.maxHp)
+  assert.equal(host.y, STAGE.floor)
+  assert.equal(fight.time, ROUND_MS)
+  assert.equal(fight.winner, null)
+})
+
+test('走路：按住就往那边走，松开停下，撞墙不出界', () => {
+  const fight = createFight()
+  press(fight, 'host', {right: true})
+  run(fight, 0.5)
+  assert.ok(fight.fighters.host.x > 30, '应该往右走了')
+  assert.equal(fight.fighters.host.state, 'walk')
+
+  press(fight, 'host', {})
+  run(fight, 0.1)
+  assert.equal(fight.fighters.host.state, 'idle')
+
+  press(fight, 'host', {left: true})
+  run(fight, 5)
+  assert.equal(fight.fighters.host.x, FIGHTER.w / 2, '最左只能到墙边')
+  press(fight, 'guest', {right: true})
+  run(fight, 5)
+  assert.equal(fight.fighters.guest.x, STAGE.w - FIGHTER.w / 2, '最右只能到墙边')
+})
+
+test('自动面向对手', () => {
+  const fight = createFight()
+  press(fight, 'host', {})
+  press(fight, 'guest', {})
+  run(fight, 0.1)
+  assert.equal(fight.fighters.host.facing, 1)
+  assert.equal(fight.fighters.guest.facing, -1)
+
+  // 两人擦肩而过之后，各自转身
+  fight.fighters.host.x = 80
+  fight.fighters.guest.x = 20
+  run(fight, 0.1)
+  assert.equal(fight.fighters.host.facing, -1)
+  assert.equal(fight.fighters.guest.facing, 1)
+})
+
+test('跳：离地、落地，空中不能出招', () => {
+  const fight = createFight()
+  press(fight, 'host', {jump: true})
+  const events = run(fight, 0.2)
+  assert.ok(events.includes('jump:host'))
+  assert.ok(fight.fighters.host.y > STAGE.floor, '应该离地了')
+  assert.equal(fight.fighters.host.state, 'jump')
+
+  // 空中按拳不算
+  press(fight, 'host', {jump: true, punch: true})
+  const mid = run(fight, 0.05)
+  assert.ok(!mid.includes('swing:host:punch'), '空中不能出招')
+
+  press(fight, 'host', {})
+  const down = run(fight, 2)
+  assert.ok(down.includes('land:host'))
+  assert.equal(fight.fighters.host.y, STAGE.floor)
+  assert.equal(fight.fighters.host.vy, 0)
+})
+
+test('轻拳：前摇不判定，判定帧打中、扣血、击退、对手硬直', () => {
+  const fight = face(createFight(), 10)
+  press(fight, 'host', {punch: true})
+  const startup = run(fight, ATTACKS.punch.startup - 0.02)
+  assert.ok(startup.includes('swing:host:punch'))
+  assert.ok(!startup.some((e) => e.startsWith('hit:')), '前摇期间不判定')
+  assert.equal(fight.fighters.guest.hp, FIGHTER.maxHp)
+
+  const active = run(fight, 0.06)
+  assert.ok(active.includes('hit:host:punch'))
+  assert.equal(fight.fighters.guest.hp, FIGHTER.maxHp - ATTACKS.punch.damage)
+  assert.equal(fight.fighters.guest.state, 'hit')
+
+  const before = fight.fighters.guest.x
+  run(fight, 0.3)
+  assert.ok(fight.fighters.guest.x > before, '对手应该被打退')
+  assert.equal(fight.fighters.host.state, 'idle', '收招结束后回到待机')
+  assert.equal(fight.fighters.guest.state, 'idle', '硬直结束后恢复')
+})
+
+test('重脚：伤害更高、够得更远', () => {
+  const far = face(createFight(), 16)
+  press(far, 'host', {punch: true})
+  assert.ok(!run(far, 0.4).some((e) => e.startsWith('hit:')), '这个距离轻拳够不着')
+
+  const fight = face(createFight(), 16)
+  press(fight, 'host', {kick: true})
+  const events = run(fight, 0.4)
+  assert.ok(events.includes('hit:host:kick'))
+  assert.equal(fight.fighters.guest.hp, FIGHTER.maxHp - ATTACKS.kick.damage)
+  assert.ok(ATTACKS.kick.damage > ATTACKS.punch.damage)
+  assert.ok(ATTACKS.kick.range > ATTACKS.punch.range)
+})
+
+test('按住不放不会连发：出招看的是按下的那一刻', () => {
+  const fight = face(createFight(), 10)
+  press(fight, 'host', {punch: true})
+  const events = run(fight, 1)
+  assert.equal(events.filter((e) => e === 'swing:host:punch').length, 1)
+})
+
+test('硬直中不能出招', () => {
+  const fight = face(createFight(), 10)
+  press(fight, 'host', {punch: true})
+  run(fight, ATTACKS.punch.startup + 0.03)
+  assert.equal(fight.fighters.guest.state, 'hit')
+  press(fight, 'guest', {punch: true})
+  const events = run(fight, 0.05)
+  assert.ok(!events.includes('swing:guest:punch'), '硬直中按拳无效')
+})
+
+test('打空血量：攻击方获胜，之后不再推进', () => {
+  const fight = face(createFight(), 10)
+  fight.fighters.guest.hp = ATTACKS.punch.damage
+  press(fight, 'host', {punch: true})
+  const events = run(fight, 0.4)
+  assert.ok(events.includes('over:host'))
+  assert.equal(fight.winner, 'host')
+  assert.equal(fight.reason, 'ko')
+  assert.equal(fight.fighters.guest.state, 'ko')
+  assert.equal(fight.fighters.guest.hp, 0)
+  assert.match(noteFor(fight), /剩余血量/)
+  assert.deepEqual(step(fight), [], '结束后不再产生事件')
+})
+
+test('两人同一帧互相打空：平局（不会偏向先算的那一方）', () => {
+  const fight = face(createFight(), 10)
+  fight.fighters.host.hp = 5
+  fight.fighters.guest.hp = 5
+  press(fight, 'host', {punch: true})
+  press(fight, 'guest', {punch: true})
+  const events = run(fight, 0.3)
+  assert.ok(events.includes('hit:host:punch'))
+  assert.ok(events.includes('hit:guest:punch'))
+  assert.equal(fight.winner, 'draw')
+  assert.equal(fight.reason, 'ko')
+  assert.equal(noteFor(fight), '两人同时倒地')
+})
+
+test('时间到：血多的人赢，一样多算平局', () => {
+  const more = createFight()
+  more.time = 10
+  more.fighters.host.hp = 40
+  more.fighters.guest.hp = 60
+  assert.ok(run(more, 0.1).includes('over:guest'))
+  assert.equal(more.reason, 'time')
+  assert.equal(more.time, 0)
+  assert.match(noteFor(more), /时间到/)
+
+  const even = createFight()
+  even.time = 10
+  run(even, 0.1)
+  assert.equal(even.winner, 'draw')
+})
+
+test('两人站在地上时不能穿过对方；跳起来可以从上面越过去', () => {
+  const fight = createFight()
+  press(fight, 'host', {right: true})
+  press(fight, 'guest', {left: true})
+  run(fight, 3)
+  const gap = fight.fighters.guest.x - fight.fighters.host.x
+  assert.ok(gap >= FIGHTER.w - 0.01, `两人应该顶在一起，实际间距 ${gap}`)
+  assert.ok(fight.fighters.host.x > 30 && fight.fighters.guest.x < 70, '两人都应该往前走了一段')
+
+  press(fight, 'guest', {left: true, jump: true})
+  run(fight, 0.1)
+  press(fight, 'guest', {left: true})
+  run(fight, 1.6)
+  assert.ok(fight.fighters.guest.x < fight.fighters.host.x, '跳起来应该能越过对方换边')
+  assert.equal(fight.fighters.guest.y, STAGE.floor, '最后还是落回地面')
+})
+
+test('出招时长 = 前摇 + 判定 + 收招', () => {
+  assert.equal(attackDuration('punch'), ATTACKS.punch.startup + ATTACKS.punch.active + ATTACKS.punch.recovery)
+  assert.equal(attackDuration('kick'), ATTACKS.kick.startup + ATTACKS.kick.active + ATTACKS.kick.recovery)
+  assert.equal(attackDuration('没有这个招式'), 0)
+})
+
+test('setInput：不存在的人或空输入直接忽略', () => {
+  const fight = createFight()
+  assert.equal(setInput(fight, 'nobody', {left: true}), false)
+  assert.equal(setInput(fight, 'host', null), false)
+  assert.equal(setInput(null, 'host', {left: true}), false)
+})
+
+test('快照：打包再还原后和模拟器里的内容一致', () => {
+  const fight = face(createFight(), 10)
+  press(fight, 'host', {punch: true})
+  run(fight, 0.2)
+  const parsed = parseSnapshot(JSON.parse(JSON.stringify(snapshotOf(fight))))
+  assert.ok(parsed)
+  for (const role of ['host', 'guest']) {
+    const a = fight.fighters[role]
+    const b = parsed.fighters[role]
+    assert.ok(Math.abs(a.x - b.x) < 0.06, `${role} 的 x 应该一致`)
+    assert.ok(Math.abs(a.y - b.y) < 0.06, `${role} 的 y 应该一致`)
+    assert.equal(a.facing, b.facing)
+    assert.equal(a.hp, b.hp)
+    assert.equal(a.state, b.state)
+    assert.equal(a.hit, b.hit)
+  }
+  assert.equal(parsed.time, Math.round(fight.time))
+  assert.equal(parsed.winner, fight.winner)
+  assert.equal(parsed.reason, fight.reason)
+
+  assert.equal(parseSnapshot(null), null)
+  assert.equal(parseSnapshot({}), null)
+  assert.equal(parseSnapshot({h: [1], g: 'x'}), null)
+})
+
+test('同一份输入得到同一场战斗（确定性）', () => {
+  const play = () => {
+    const fight = face(createFight(), 30)
+    for (let i = 0; i < 240; i++) {
+      press(fight, 'host', {right: i % 60 < 30, punch: i % 45 === 0, kick: i % 70 === 10})
+      press(fight, 'guest', {left: i % 80 < 40, jump: i % 50 === 5, punch: i % 55 === 20})
+      step(fight)
+    }
+    return JSON.stringify(snapshotOf(fight))
+  }
+  assert.equal(play(), play())
+})
