@@ -1,4 +1,4 @@
-/* 通用组件 */
+/* 通用组件（圆润卡通 + 霓虹点缀：所有动效只用 transform / opacity） */
 
 /* 按钮 */
 .btn {
@@ -7,22 +7,25 @@
   align-items: center;
   justify-content: center;
   gap: 8px;
-  min-height: 46px;
-  padding: 0 18px;
+  min-height: 48px;
+  padding: 0 20px;
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   background: var(--surface-2);
+  box-shadow: var(--edge);
   color: var(--text);
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
   cursor: pointer;
-  transition: transform var(--dur-fast) var(--ease-out),
-    background var(--dur-fast), border-color var(--dur-fast), opacity var(--dur-fast);
+  overflow: hidden;
+  transition: transform var(--dur-fast) var(--ease-bounce),
+    background var(--dur-fast), border-color var(--dur-fast), opacity var(--dur-fast),
+    box-shadow var(--dur-fast);
   touch-action: manipulation;
 }
 
 .btn:active {
-  transform: scale(0.96);
+  transform: scale(0.94);
 }
 
 .btn:disabled {
@@ -42,23 +45,45 @@
   border-color: transparent;
   background: var(--grad-brand);
   color: #06122a;
-  box-shadow: var(--shadow-glow);
+  box-shadow: var(--edge), var(--shadow-glow);
 }
 
 .btn--warm {
   border-color: transparent;
   background: var(--grad-warm);
   color: #2a0d18;
-  box-shadow: 0 10px 30px rgba(255, 110, 168, 0.3);
+  box-shadow: var(--edge), 0 10px 30px rgba(255, 123, 176, 0.34);
+}
+
+/* 主按钮顶部的糖果高光带：按下时变淡，按钮更有「果冻」感 */
+.btn--primary::after,
+.btn--warm::after {
+  content: '';
+  position: absolute;
+  top: 3px;
+  right: 14px;
+  left: 14px;
+  height: 40%;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(180deg, rgba(255, 255, 255, 0.5), rgba(255, 255, 255, 0));
+  opacity: 0.55;
+  pointer-events: none;
+  transition: opacity var(--dur-fast);
+}
+
+.btn--primary:active::after,
+.btn--warm:active::after {
+  opacity: 0.2;
 }
 
 .btn--ghost {
   background: transparent;
+  box-shadow: none;
 }
 
 .btn--danger {
-  border-color: rgba(255, 93, 108, 0.4);
-  background: rgba(255, 93, 108, 0.12);
+  border-color: rgba(255, 107, 122, 0.45);
+  background: rgba(255, 107, 122, 0.14);
   color: var(--red);
 }
 
@@ -67,13 +92,13 @@
 }
 
 .btn--sm {
-  min-height: 36px;
-  padding: 0 12px;
+  min-height: 38px;
+  padding: 0 14px;
   font-size: 13px;
 }
 
 .btn--lg {
-  min-height: 56px;
+  min-height: 58px;
   font-size: 17px;
 }
 
@@ -81,18 +106,19 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 38px;
-  height: 38px;
+  width: 42px;
+  height: 42px;
   border: 1px solid var(--line);
   border-radius: 50%;
-  background: var(--surface);
+  background: var(--surface-2);
+  box-shadow: var(--edge);
   color: var(--text-dim);
   cursor: pointer;
-  transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast);
+  transition: transform var(--dur-fast) var(--ease-bounce), background var(--dur-fast);
 }
 
 .icon-btn:active {
-  transform: scale(0.92);
+  transform: scale(0.9);
 }
 
 .icon-btn svg {
@@ -106,10 +132,10 @@
   padding: var(--gap-4);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background: var(--surface-card);
   backdrop-filter: blur(10px);
   -webkit-backdrop-filter: blur(10px);
-  box-shadow: var(--shadow-sm);
+  box-shadow: var(--edge), var(--shadow-sm);
 }
 
 .card--tight {
@@ -118,7 +144,7 @@
 
 .card__title {
   font-size: 15px;
-  font-weight: 600;
+  font-weight: 700;
   margin-bottom: var(--gap-2);
 }
 
@@ -138,7 +164,7 @@
   border-radius: 50%;
   background: var(--grad-brand);
   font-size: 24px;
-  box-shadow: var(--shadow-sm);
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.12), var(--edge), var(--shadow-sm);
   flex: none;
 }
 
@@ -162,15 +188,16 @@
   background: var(--surface-2);
   border: 1px dashed var(--line-strong);
   color: var(--text-mute);
+  box-shadow: none;
 }
 
 .input {
   width: 100%;
-  min-height: 46px;
-  padding: 0 14px;
+  min-height: 48px;
+  padding: 0 16px;
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: rgba(0, 0, 0, 0.25);
+  background: rgba(0, 0, 0, 0.28);
   color: var(--text);
   font-size: 16px;
   outline: none;
@@ -179,7 +206,7 @@
 
 .input:focus {
   border-color: var(--brand);
-  box-shadow: 0 0 0 3px rgba(108, 123, 255, 0.25);
+  box-shadow: 0 0 0 4px rgba(123, 136, 255, 0.28);
 }
 
 .input::placeholder {
@@ -193,20 +220,22 @@
 }
 
 .avatar-picker button {
-  width: 40px;
-  height: 40px;
+  width: 42px;
+  height: 42px;
   border-radius: 50%;
   border: 1px solid var(--line);
   background: var(--surface);
+  box-shadow: var(--edge);
   font-size: 20px;
   cursor: pointer;
-  transition: transform var(--dur-fast) var(--ease-spring), border-color var(--dur-fast);
+  transition: transform var(--dur-fast) var(--ease-bounce), border-color var(--dur-fast);
 }
 
 .avatar-picker button[aria-pressed='true'] {
   border-color: var(--brand-2);
-  background: rgba(34, 211, 238, 0.16);
-  transform: scale(1.1);
+  background: rgba(47, 220, 255, 0.18);
+  box-shadow: 0 0 0 3px rgba(47, 220, 255, 0.28), var(--edge);
+  transform: scale(1.12);
 }
 
 /* 大厅：游戏卡片 */
@@ -224,12 +253,12 @@
   padding: 0;
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  background: var(--surface);
+  background: var(--surface-card);
   overflow: hidden;
   text-align: left;
   cursor: pointer;
-  box-shadow: var(--shadow-sm);
-  transition: transform var(--dur) var(--ease-out), border-color var(--dur),
+  box-shadow: var(--edge), var(--shadow-sm);
+  transition: transform var(--dur) var(--ease-bounce), border-color var(--dur),
     box-shadow var(--dur);
   animation: pop var(--dur-slow) var(--ease-out) both;
 }
@@ -247,12 +276,13 @@
 }
 
 .game-card:active {
-  transform: scale(0.98);
+  transform: scale(0.97);
 }
 
 .game-card:hover {
   border-color: var(--line-strong);
-  box-shadow: var(--shadow);
+  box-shadow: var(--edge), var(--shadow);
+  transform: translateY(-3px);
 }
 
 .game-card__art {
@@ -281,17 +311,18 @@
   position: absolute;
   top: 10px;
   left: 10px;
-  padding: 3px 9px;
+  padding: 4px 10px;
   border-radius: var(--radius-pill);
-  background: rgba(0, 0, 0, 0.45);
+  background: rgba(11, 16, 36, 0.62);
+  border: 1px solid rgba(255, 255, 255, 0.22);
   backdrop-filter: blur(6px);
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
   color: #fff;
 }
 
 .game-card__body {
-  padding: 0 14px 14px;
+  padding: 0 16px 16px;
   display: flex;
   flex-direction: column;
   gap: 4px;
@@ -299,7 +330,7 @@
 
 .game-card__name {
   font-size: 17px;
-  font-weight: 700;
+  font-weight: 800;
 }
 
 .game-card__desc {
@@ -322,7 +353,7 @@
   padding: 10px 12px;
   border: 1px dashed var(--line-strong);
   border-radius: var(--radius);
-  background: rgba(0, 0, 0, 0.25);
+  background: rgba(0, 0, 0, 0.28);
   font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   font-size: 12.5px;
   color: var(--text-dim);
@@ -346,25 +377,29 @@
   padding: var(--gap-3) var(--gap-2);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-  background: var(--surface);
+  background: var(--surface-card);
+  box-shadow: var(--edge);
   min-height: 148px;
   justify-content: center;
   text-align: center;
-  transition: border-color var(--dur), background var(--dur);
+  transition: border-color var(--dur), background var(--dur), box-shadow var(--dur);
 }
 
 .seat--ready {
-  border-color: rgba(61, 220, 151, 0.5);
-  background: rgba(61, 220, 151, 0.08);
+  border-color: rgba(69, 227, 160, 0.55);
+  background: rgba(69, 227, 160, 0.1);
+  box-shadow: var(--edge), 0 0 0 3px rgba(69, 227, 160, 0.16);
+  animation: ready-breathe 2.4s var(--ease-out) infinite;
 }
 
 .seat--empty {
   border-style: dashed;
   color: var(--text-mute);
+  box-shadow: none;
 }
 
 .seat__name {
-  font-weight: 600;
+  font-weight: 700;
   font-size: 15px;
   max-width: 100%;
   overflow: hidden;
@@ -380,14 +415,14 @@
 
 .seat__state {
   font-size: 12px;
-  padding: 3px 10px;
+  padding: 4px 12px;
   border-radius: var(--radius-pill);
   background: var(--surface-2);
   color: var(--text-dim);
 }
 
 .seat--ready .seat__state {
-  background: rgba(61, 220, 151, 0.2);
+  background: rgba(69, 227, 160, 0.22);
   color: var(--green);
 }
 
@@ -415,20 +450,27 @@
   display: inline-flex;
   align-items: center;
   gap: 6px;
-  padding: 8px 14px;
+  padding: 9px 15px;
   border: 1px solid var(--line);
   border-radius: var(--radius-pill);
   background: var(--surface);
+  box-shadow: var(--edge);
   font-size: 13px;
-  font-weight: 600;
+  font-weight: 700;
   color: var(--text-dim);
   cursor: pointer;
-  transition: background var(--dur-fast), border-color var(--dur-fast), color var(--dur-fast);
+  transition: transform var(--dur-fast) var(--ease-bounce), background var(--dur-fast),
+    border-color var(--dur-fast), color var(--dur-fast);
+}
+
+.chip:active {
+  transform: scale(0.94);
 }
 
 .chip[aria-pressed='true'] {
   border-color: transparent;
   background: var(--grad-brand);
+  box-shadow: var(--edge), 0 6px 18px rgba(123, 136, 255, 0.35);
   color: #06122a;
 }
 
@@ -472,18 +514,18 @@
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  width: 96px;
-  height: 96px;
+  width: 112px;
+  height: 112px;
   border-radius: 50%;
-  font-size: 48px;
+  font-size: 54px;
   background: var(--grad-brand);
-  box-shadow: var(--shadow-glow);
-  animation: pop var(--dur-slow) var(--ease-spring) both;
+  box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.1), var(--edge), var(--shadow-glow);
+  animation: pop var(--dur-pop) var(--ease-bounce) both;
 }
 
 .result__badge--lose {
   background: var(--surface-2);
-  box-shadow: none;
+  box-shadow: 0 0 0 6px rgba(255, 255, 255, 0.06), var(--edge);
 }
 
 .result__badge--draw {
@@ -508,22 +550,23 @@
   padding: 12px 14px;
   border-radius: var(--radius);
   border: 1px solid var(--line);
-  background: var(--surface);
+  background: var(--surface-card);
+  box-shadow: var(--edge);
   font-size: 13px;
   color: var(--text-dim);
   line-height: 1.5;
 }
 
 .hint--warn {
-  border-color: rgba(255, 194, 75, 0.4);
-  background: rgba(255, 194, 75, 0.1);
-  color: #ffe1a3;
+  border-color: rgba(255, 203, 92, 0.45);
+  background: rgba(255, 203, 92, 0.12);
+  color: #ffe6ad;
 }
 
 .hint--bad {
-  border-color: rgba(255, 93, 108, 0.45);
-  background: rgba(255, 93, 108, 0.12);
-  color: #ffc3c9;
+  border-color: rgba(255, 107, 122, 0.5);
+  background: rgba(255, 107, 122, 0.14);
+  color: #ffc9cf;
 }
 
 /* Toast */
@@ -542,25 +585,26 @@
 }
 
 .toast {
-  padding: 10px 16px;
+  padding: 12px 18px;
   border-radius: var(--radius-pill);
-  background: rgba(20, 26, 52, 0.94);
+  background: rgba(22, 30, 66, 0.96);
   border: 1px solid var(--line-strong);
-  box-shadow: var(--shadow);
+  box-shadow: var(--edge), var(--shadow);
   font-size: 14px;
-  animation: pop var(--dur) var(--ease-spring) both;
+  font-weight: 600;
+  animation: pop var(--dur) var(--ease-bounce) both;
   max-width: 100%;
   text-align: center;
 }
 
 .toast--good {
-  border-color: rgba(61, 220, 151, 0.5);
-  color: #b9f7da;
+  border-color: rgba(69, 227, 160, 0.55);
+  color: #c2f8dd;
 }
 
 .toast--bad {
-  border-color: rgba(255, 93, 108, 0.5);
-  color: #ffc3c9;
+  border-color: rgba(255, 107, 122, 0.55);
+  color: #ffc9cf;
 }
 
 .toast.is-out {
@@ -581,7 +625,7 @@
   align-items: center;
   justify-content: center;
   padding: 20px;
-  background: rgba(5, 8, 18, 0.66);
+  background: rgba(5, 8, 18, 0.7);
   backdrop-filter: blur(6px);
   -webkit-backdrop-filter: blur(6px);
   animation: rise var(--dur) var(--ease-out) both;
@@ -592,17 +636,17 @@
   padding: var(--gap-4);
   border-radius: var(--radius-lg);
   border: 1px solid var(--line-strong);
-  background: #141b38;
-  box-shadow: var(--shadow);
+  background: #161e42;
+  box-shadow: var(--edge), var(--shadow-pop);
   display: flex;
   flex-direction: column;
   gap: var(--gap-3);
-  animation: pop var(--dur) var(--ease-spring) both;
+  animation: pop var(--dur) var(--ease-bounce) both;
 }
 
 .modal__title {
   font-size: 18px;
-  font-weight: 700;
+  font-weight: 800;
 }
 
 .modal__body {
@@ -633,10 +677,10 @@
 }
 
 .spinner {
-  width: 26px;
-  height: 26px;
+  width: 30px;
+  height: 30px;
   border-radius: 50%;
-  border: 3px solid var(--surface-3);
+  border: 4px solid var(--surface-3);
   border-top-color: var(--brand-2);
   animation: spin 0.9s linear infinite;
 }
@@ -644,6 +688,17 @@
 @keyframes spin {
   to {
     transform: rotate(360deg);
+  }
+}
+
+/* 准备状态的呼吸光（只用 opacity / transform） */
+@keyframes ready-breathe {
+  0%,
+  100% {
+    transform: scale(1);
+  }
+  50% {
+    transform: scale(1.015);
   }
 }
 
@@ -692,7 +747,7 @@
   }
 
   .btn--lg {
-    min-height: 50px;
+    min-height: 52px;
     font-size: 16px;
   }
 

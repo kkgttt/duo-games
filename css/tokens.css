@@ -1,40 +1,46 @@
 :root {
-  /* 基础色板：深色 + 双主色 */
-  --bg: #0a0f1f;
-  --bg-2: #101733;
-  --bg-3: #182148;
-  --surface: rgba(255, 255, 255, 0.06);
-  --surface-2: rgba(255, 255, 255, 0.1);
-  --surface-3: rgba(255, 255, 255, 0.16);
-  --line: rgba(255, 255, 255, 0.12);
-  --line-strong: rgba(255, 255, 255, 0.22);
+  /* 基础色板：深色底 + 糖果霓虹主色（比早期版本更亮一点，画面更「甜」） */
+  --bg: #0b1024;
+  --bg-2: #121a3a;
+  --bg-3: #1b2552;
+  --surface: rgba(255, 255, 255, 0.07);
+  --surface-2: rgba(255, 255, 255, 0.12);
+  --surface-3: rgba(255, 255, 255, 0.18);
+  /* 卡片底：比纯透明更实一点，卡片才像「一块」而不是一层雾 */
+  --surface-card: rgba(24, 32, 72, 0.74);
+  --line: rgba(255, 255, 255, 0.14);
+  --line-strong: rgba(255, 255, 255, 0.26);
 
-  --text: #eef2ff;
-  --text-dim: #a9b4d6;
-  --text-mute: #7480a8;
+  --text: #f3f6ff;
+  --text-dim: #b4bfdf;
+  --text-mute: #7f8bb5;
 
-  --brand: #6c7bff;
-  --brand-2: #22d3ee;
-  --pink: #ff6ea8;
-  --amber: #ffc24b;
-  --green: #3ddc97;
-  --red: #ff5d6c;
+  --brand: #7b88ff;
+  --brand-2: #2fdcff;
+  --pink: #ff7bb0;
+  --amber: #ffcb5c;
+  --green: #45e3a0;
+  --red: #ff6b7a;
 
-  --grad-brand: linear-gradient(135deg, #6c7bff 0%, #22d3ee 100%);
-  --grad-warm: linear-gradient(135deg, #ff6ea8 0%, #ffc24b 100%);
-  --grad-page: radial-gradient(120% 90% at 10% 0%, #1b2456 0%, rgba(10, 15, 31, 0) 60%),
-    radial-gradient(100% 80% at 100% 0%, #0f3b5c 0%, rgba(10, 15, 31, 0) 55%),
-    linear-gradient(180deg, #0a0f1f 0%, #0b1124 100%);
+  --grad-brand: linear-gradient(135deg, #7b88ff 0%, #2fdcff 100%);
+  --grad-warm: linear-gradient(135deg, #ff7bb0 0%, #ffcb5c 100%);
+  --grad-candy: linear-gradient(135deg, #ff7bb0 0%, #7b88ff 50%, #2fdcff 100%);
+  --grad-page: radial-gradient(120% 90% at 10% 0%, #1f2a66 0%, rgba(11, 16, 36, 0) 60%),
+    radial-gradient(100% 80% at 100% 0%, #0f4268 0%, rgba(11, 16, 36, 0) 55%),
+    radial-gradient(90% 70% at 50% 100%, #2a1b52 0%, rgba(11, 16, 36, 0) 60%),
+    linear-gradient(180deg, #0b1024 0%, #0c1328 100%);
 
-  /* 形状与阴影 */
-  --radius-xs: 8px;
-  --radius-sm: 12px;
-  --radius: 18px;
-  --radius-lg: 24px;
+  /* 形状与阴影：圆润卡通 = 大圆角 + 柔和外阴影 + 顶部内高光（果冻质感） */
+  --radius-xs: 10px;
+  --radius-sm: 14px;
+  --radius: 20px;
+  --radius-lg: 28px;
   --radius-pill: 999px;
-  --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.28);
-  --shadow: 0 12px 34px rgba(0, 0, 0, 0.38);
-  --shadow-glow: 0 10px 34px rgba(108, 123, 255, 0.35);
+  --edge: inset 0 1px 0 rgba(255, 255, 255, 0.2);
+  --shadow-sm: 0 6px 18px rgba(3, 6, 20, 0.32);
+  --shadow: 0 14px 38px rgba(3, 6, 20, 0.42);
+  --shadow-pop: 0 18px 46px rgba(3, 6, 20, 0.5);
+  --shadow-glow: 0 10px 30px rgba(123, 136, 255, 0.42);
 
   /* 间距 */
   --gap-1: 6px;
@@ -54,12 +60,14 @@
   --safe-l: env(safe-area-inset-left, 0px);
   --safe-r: env(safe-area-inset-right, 0px);
 
-  /* 动效 */
+  /* 动效：只用 transform / opacity，弹性曲线让点击和出现更有「Q 弹」感 */
   --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
-  --ease-spring: cubic-bezier(0.3, 1.4, 0.4, 1);
+  --ease-spring: cubic-bezier(0.3, 1.5, 0.4, 1);
+  --ease-bounce: cubic-bezier(0.34, 1.56, 0.64, 1);
   --dur-fast: 140ms;
   --dur: 240ms;
   --dur-slow: 420ms;
+  --dur-pop: 520ms;
 }
 
 * {

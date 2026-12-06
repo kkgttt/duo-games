@@ -1,95 +1,149 @@
 // 大厅卡片的封面插画（内联 SVG，无外部素材）
+// 风格：圆润卡通 + 霓虹点缀——大圆角、糖果渐变、顶部高光、小星星
 const svg = (body, defs = '') =>
   `<svg viewBox="0 0 320 200" preserveAspectRatio="xMidYMid slice" xmlns="http://www.w3.org/2000/svg">
     <defs>
       <linearGradient id="g1" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stop-color="#6c7bff"/><stop offset="1" stop-color="#22d3ee"/>
+        <stop offset="0" stop-color="#7b88ff"/><stop offset="1" stop-color="#2fdcff"/>
       </linearGradient>
       <linearGradient id="g2" x1="0" y1="0" x2="1" y2="1">
-        <stop offset="0" stop-color="#ff6ea8"/><stop offset="1" stop-color="#ffc24b"/>
+        <stop offset="0" stop-color="#ff7bb0"/><stop offset="1" stop-color="#ffcb5c"/>
       </linearGradient>
       <linearGradient id="g3" x1="0" y1="0" x2="0" y2="1">
-        <stop offset="0" stop-color="#3ddc97"/><stop offset="1" stop-color="#22d3ee"/>
+        <stop offset="0" stop-color="#45e3a0"/><stop offset="1" stop-color="#2fdcff"/>
+      </linearGradient>
+      <linearGradient id="sheen" x1="0" y1="0" x2="0" y2="1">
+        <stop offset="0" stop-color="#fff" stop-opacity=".55"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
       </linearGradient>
       <radialGradient id="glow" cx="50%" cy="50%" r="50%">
-        <stop offset="0" stop-color="#fff" stop-opacity=".35"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
+        <stop offset="0" stop-color="#fff" stop-opacity=".38"/><stop offset="1" stop-color="#fff" stop-opacity="0"/>
       </radialGradient>
       ${defs}
     </defs>
     ${body}
   </svg>`
 
+/** 四角小星星 */
+const sparkle = (x, y, r = 7, color = '#fff', opacity = 0.9) =>
+  `<path d="M${x} ${y - r} L${x + r * 0.28} ${y - r * 0.28} L${x + r} ${y} L${x + r * 0.28} ${y + r * 0.28} L${x} ${y + r} L${x - r * 0.28} ${y + r * 0.28} L${x - r} ${y} L${x - r * 0.28} ${y - r * 0.28} Z" fill="${color}" opacity="${opacity}"/>`
+
+/** 带高光的圆棋子 / 圆球 */
+const ball = (cx, cy, r, fill, hi = 'rgba(255,255,255,.55)') =>
+  `<g><circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}"/><ellipse cx="${cx - r * 0.28}" cy="${cy - r * 0.36}" rx="${r * 0.42}" ry="${r * 0.26}" fill="${hi}"/></g>`
+
 export const ART = {
-  gomoku: svg(`
-    <rect width="320" height="200" fill="#1a2150"/>
-    <circle cx="240" cy="40" r="90" fill="url(#glow)"/>
-    <g stroke="rgba(255,255,255,.16)" stroke-width="1.4">
-      ${Array.from({length: 7}, (_, i) => `<line x1="60" y1="${40 + i * 20}" x2="260" y2="${40 + i * 20}"/>`).join('')}
-      ${Array.from({length: 11}, (_, i) => `<line x1="${60 + i * 20}" y1="40" x2="${60 + i * 20}" y2="160"/>`).join('')}
+  gomoku: svg(
+    `
+    <rect width="320" height="200" fill="url(#bgGomoku)"/>
+    <circle cx="250" cy="34" r="96" fill="url(#glow)"/>
+    <rect x="44" y="26" width="232" height="148" rx="30" fill="#2a3478" stroke="rgba(255,255,255,.22)" stroke-width="2"/>
+    <rect x="44" y="26" width="232" height="60" rx="30" fill="url(#sheen)" opacity=".22"/>
+    <g stroke="rgba(255,255,255,.18)" stroke-width="1.6" stroke-linecap="round">
+      ${Array.from({length: 7}, (_, i) => `<line x1="66" y1="${46 + i * 18}" x2="254" y2="${46 + i * 18}"/>`).join('')}
+      ${Array.from({length: 11}, (_, i) => `<line x1="${66 + i * 18.8}" y1="46" x2="${66 + i * 18.8}" y2="154"/>`).join('')}
     </g>
-    <g>
-      <circle cx="120" cy="100" r="9" fill="#0b1024"/><circle cx="117" cy="97" r="3" fill="rgba(255,255,255,.35)"/>
-      <circle cx="140" cy="120" r="9" fill="#f5f7ff"/><circle cx="137" cy="117" r="3" fill="rgba(0,0,0,.2)"/>
-      <circle cx="160" cy="100" r="9" fill="#0b1024"/><circle cx="157" cy="97" r="3" fill="rgba(255,255,255,.35)"/>
-      <circle cx="180" cy="80" r="9" fill="#f5f7ff"/><circle cx="177" cy="77" r="3" fill="rgba(0,0,0,.2)"/>
-      <circle cx="200" cy="100" r="9" fill="#0b1024"/><circle cx="197" cy="97" r="3" fill="rgba(255,255,255,.35)"/>
-      <circle cx="160" cy="80" r="9" fill="#f5f7ff"/><circle cx="157" cy="77" r="3" fill="rgba(0,0,0,.2)"/>
-    </g>
-    <path d="M120 100 L200 100" stroke="url(#g2)" stroke-width="4" stroke-linecap="round" opacity=".9"/>
-  `),
+    ${ball(122, 100, 10, '#0b1024')}
+    ${ball(141, 118, 10, '#f5f7ff', 'rgba(0,0,0,.18)')}
+    ${ball(160, 100, 10, '#0b1024')}
+    ${ball(179, 82, 10, '#f5f7ff', 'rgba(0,0,0,.18)')}
+    ${ball(198, 100, 10, '#0b1024')}
+    ${ball(160, 82, 10, '#f5f7ff', 'rgba(0,0,0,.18)')}
+    <path d="M122 100 L198 100" stroke="url(#g2)" stroke-width="5" stroke-linecap="round" opacity=".95"/>
+    ${sparkle(238, 44, 9, '#ffcb5c')}
+    ${sparkle(72, 152, 6, '#2fdcff', 0.8)}
+  `,
+    `<linearGradient id="bgGomoku" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#27307a"/><stop offset="1" stop-color="#3a1f66"/>
+    </linearGradient>`
+  ),
 
-  airhockey: svg(`
-    <rect width="320" height="200" fill="#0f2b4a"/>
-    <rect x="70" y="18" width="180" height="164" rx="26" fill="#123a63" stroke="rgba(255,255,255,.2)" stroke-width="2"/>
-    <line x1="70" y1="100" x2="250" y2="100" stroke="rgba(255,255,255,.22)" stroke-width="2"/>
-    <circle cx="160" cy="100" r="26" fill="none" stroke="rgba(255,255,255,.22)" stroke-width="2"/>
-    <rect x="132" y="14" width="56" height="10" rx="5" fill="#0b1024"/>
-    <rect x="132" y="176" width="56" height="10" rx="5" fill="#0b1024"/>
-    <circle cx="160" cy="60" r="20" fill="url(#g2)"/>
-    <circle cx="160" cy="60" r="20" fill="none" stroke="rgba(255,255,255,.5)" stroke-width="2"/>
-    <circle cx="128" cy="140" r="20" fill="url(#g1)"/>
-    <circle cx="128" cy="140" r="20" fill="none" stroke="rgba(255,255,255,.5)" stroke-width="2"/>
-    <circle cx="196" cy="84" r="9" fill="#fff"/>
-    <path d="M196 84 L150 118" stroke="#fff" stroke-opacity=".45" stroke-width="6" stroke-linecap="round"/>
-  `),
+  airhockey: svg(
+    `
+    <rect width="320" height="200" fill="url(#bgHockey)"/>
+    <circle cx="70" cy="170" r="90" fill="url(#glow)"/>
+    <rect x="62" y="16" width="196" height="168" rx="34" fill="#14457a" stroke="rgba(255,255,255,.24)" stroke-width="2.5"/>
+    <rect x="62" y="16" width="196" height="56" rx="34" fill="url(#sheen)" opacity=".18"/>
+    <line x1="62" y1="100" x2="258" y2="100" stroke="rgba(255,255,255,.24)" stroke-width="2.5"/>
+    <circle cx="160" cy="100" r="28" fill="none" stroke="rgba(255,255,255,.24)" stroke-width="2.5"/>
+    <rect x="130" y="12" width="60" height="12" rx="6" fill="#0b1024"/>
+    <rect x="130" y="176" width="60" height="12" rx="6" fill="#0b1024"/>
+    <path d="M204 78 L150 112" stroke="#fff" stroke-opacity=".4" stroke-width="12" stroke-linecap="round"/>
+    ${ball(204, 78, 10, '#ffffff', 'rgba(255,255,255,.9)')}
+    ${ball(160, 56, 22, 'url(#g2)')}
+    ${ball(124, 142, 22, 'url(#g1)')}
+    ${sparkle(246, 40, 8, '#2fdcff')}
+    ${sparkle(84, 44, 6, '#ffcb5c', 0.85)}
+  `,
+    `<linearGradient id="bgHockey" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f3a66"/><stop offset="1" stop-color="#1b2a6b"/>
+    </linearGradient>`
+  ),
 
-  drawguess: svg(`
-    <rect width="320" height="200" fill="#2a1b4a"/>
-    <circle cx="60" cy="30" r="80" fill="url(#glow)"/>
-    <rect x="52" y="34" width="216" height="132" rx="16" fill="#f7f8fc"/>
-    <path d="M92 128 C110 78, 140 78, 152 108 S190 132, 214 84" fill="none" stroke="#6c7bff" stroke-width="7" stroke-linecap="round"/>
-    <circle cx="92" cy="128" r="8" fill="#ff6ea8"/>
-    <circle cx="214" cy="84" r="8" fill="#22d3ee"/>
-    <g transform="translate(206 126)">
-      <rect x="0" y="0" width="44" height="26" rx="13" fill="#6c7bff"/>
-      <circle cx="13" cy="13" r="3" fill="#fff"/><circle cx="22" cy="13" r="3" fill="#fff"/><circle cx="31" cy="13" r="3" fill="#fff"/>
+  drawguess: svg(
+    `
+    <rect width="320" height="200" fill="url(#bgDraw)"/>
+    <circle cx="56" cy="28" r="88" fill="url(#glow)"/>
+    <rect x="46" y="30" width="228" height="140" rx="26" fill="#f7f8fc"/>
+    <rect x="46" y="30" width="228" height="44" rx="26" fill="url(#sheen)" opacity=".5"/>
+    <path d="M88 130 C106 78, 138 78, 150 108 S190 134, 214 84" fill="none" stroke="#7b88ff" stroke-width="9" stroke-linecap="round"/>
+    ${ball(88, 130, 10, '#ff7bb0')}
+    ${ball(214, 84, 10, '#2fdcff')}
+    <g transform="translate(202 124)">
+      <rect x="0" y="0" width="52" height="30" rx="15" fill="#7b88ff"/>
+      <rect x="0" y="0" width="52" height="14" rx="7" fill="url(#sheen)" opacity=".45"/>
+      <circle cx="15" cy="16" r="3.4" fill="#fff"/><circle cx="26" cy="16" r="3.4" fill="#fff"/><circle cx="37" cy="16" r="3.4" fill="#fff"/>
     </g>
-    <g transform="translate(64 46)">
-      <rect x="0" y="0" width="38" height="26" rx="13" fill="#ff6ea8"/>
-      <circle cx="12" cy="13" r="3" fill="#fff"/><circle cx="26" cy="13" r="3" fill="#fff"/>
+    <g transform="translate(60 44)">
+      <rect x="0" y="0" width="46" height="30" rx="15" fill="#ff7bb0"/>
+      <rect x="0" y="0" width="46" height="14" rx="7" fill="url(#sheen)" opacity=".45"/>
+      <circle cx="14" cy="16" r="3.4" fill="#fff"/><circle cx="32" cy="16" r="3.4" fill="#fff"/>
     </g>
-  `),
+    <g transform="translate(232 60) rotate(28)">
+      <rect x="0" y="0" width="16" height="52" rx="8" fill="#ffcb5c"/>
+      <rect x="0" y="0" width="16" height="20" rx="8" fill="#ff7bb0"/>
+      <path d="M0 52 L8 64 L16 52 Z" fill="#2a3478"/>
+    </g>
+    ${sparkle(266, 36, 8, '#ffcb5c')}
+  `,
+    `<linearGradient id="bgDraw" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3a2270"/><stop offset="1" stop-color="#5a1f5e"/>
+    </linearGradient>`
+  ),
 
-  blockbattle: svg(`
-    <rect width="320" height="200" fill="#10203f"/>
+  blockbattle: svg(
+    `
+    <rect width="320" height="200" fill="url(#bgBlocks)"/>
+    <circle cx="252" cy="168" r="88" fill="url(#glow)"/>
+    <rect x="84" y="26" width="112" height="148" rx="26" fill="rgba(255,255,255,.06)" stroke="rgba(255,255,255,.2)" stroke-width="2"/>
     <g>
       ${[
-        [96, 40, '#6c7bff'], [116, 40, '#6c7bff'], [136, 40, '#6c7bff'], [156, 40, '#6c7bff'],
-        [96, 60, '#22d3ee'], [116, 60, '#22d3ee'], [136, 60, '#ffc24b'], [156, 60, '#ffc24b'],
-        [96, 80, '#ff6ea8'], [116, 80, '#3ddc97'], [136, 80, '#3ddc97'], [156, 80, '#ff6ea8'],
-        [96, 100, '#ffc24b'], [116, 100, '#ff6ea8'], [136, 100, '#6c7bff'], [156, 100, '#22d3ee'],
-        [96, 120, '#3ddc97'], [116, 120, '#ffc24b'], [136, 120, '#6c7bff'], [156, 120, '#3ddc97']
+        [96, 40, '#7b88ff'], [118, 40, '#7b88ff'], [140, 40, '#7b88ff'], [162, 40, '#7b88ff'],
+        [96, 62, '#2fdcff'], [118, 62, '#2fdcff'], [140, 62, '#ffcb5c'], [162, 62, '#ffcb5c'],
+        [96, 84, '#ff7bb0'], [118, 84, '#45e3a0'], [140, 84, '#45e3a0'], [162, 84, '#ff7bb0'],
+        [96, 106, '#ffcb5c'], [118, 106, '#ff7bb0'], [140, 106, '#7b88ff'], [162, 106, '#2fdcff'],
+        [96, 128, '#45e3a0'], [118, 128, '#ffcb5c'], [140, 128, '#7b88ff'], [162, 128, '#45e3a0']
       ]
-        .map(([x, y, c]) => `<rect x="${x}" y="${y}" width="18" height="18" rx="4" fill="${c}"/>`)
+        .map(
+          ([x, y, c]) =>
+            `<g><rect x="${x}" y="${y}" width="20" height="20" rx="6" fill="${c}"/><rect x="${x + 3}" y="${y + 2}" width="14" height="7" rx="3.5" fill="url(#sheen)" opacity=".55"/></g>`
+        )
         .join('')}
     </g>
-    <g transform="translate(196 96)">
-      <rect x="0" y="0" width="18" height="18" rx="4" fill="#ff6ea8"/>
-      <rect x="20" y="0" width="18" height="18" rx="4" fill="#ff6ea8"/>
-      <rect x="0" y="20" width="18" height="18" rx="4" fill="#ff6ea8"/>
-      <rect x="20" y="20" width="18" height="18" rx="4" fill="#ff6ea8"/>
-      <path d="M9 -14 L9 -30 M29 -14 L29 -30" stroke="rgba(255,255,255,.5)" stroke-width="3" stroke-linecap="round"/>
+    <g transform="translate(210 96)">
+      <rect x="0" y="0" width="20" height="20" rx="6" fill="#ff7bb0"/>
+      <rect x="22" y="0" width="20" height="20" rx="6" fill="#ff7bb0"/>
+      <rect x="0" y="22" width="20" height="20" rx="6" fill="#ff7bb0"/>
+      <rect x="22" y="22" width="20" height="20" rx="6" fill="#ff7bb0"/>
+      <rect x="3" y="2" width="14" height="7" rx="3.5" fill="url(#sheen)" opacity=".55"/>
+      <rect x="25" y="2" width="14" height="7" rx="3.5" fill="url(#sheen)" opacity=".55"/>
+      <path d="M10 -14 L10 -30 M32 -14 L32 -30" stroke="rgba(255,255,255,.55)" stroke-width="4" stroke-linecap="round"/>
     </g>
-    <path d="M176 60 L196 60 M186 50 L196 60 L186 70" fill="none" stroke="#ffc24b" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
-  `)
+    <path d="M186 58 L206 58 M196 48 L206 58 L196 68" fill="none" stroke="#ffcb5c" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+    ${sparkle(62, 48, 8, '#2fdcff')}
+    ${sparkle(272, 44, 7, '#ffcb5c', 0.85)}
+  `,
+    `<linearGradient id="bgBlocks" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#12305c"/><stop offset="1" stop-color="#2b1d66"/>
+    </linearGradient>`
+  )
 }
