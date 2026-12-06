@@ -1,5 +1,12 @@
 import {createState, startRound, applyGuess, applyTimeout, advance, winnerOf} from './logic.js'
 import {pickWord} from './words.js'
+import {
+  createWordLink,
+  onState as linkOnState,
+  onWord as linkOnWord,
+  needsWord,
+  hostShouldSendWord
+} from './wordlink.js'
 import {createInkLayer, PALETTE, SIZES} from './view.js'
 import {createHud, createCountdown, createLoop} from '../../core/gamekit.js'
 import {el, toast} from '../../core/ui.js'
@@ -79,7 +86,9 @@ export function mount(container, ctx) {
   const countdown = createCountdown(ctx, board)
 
   let state = null
-  let word = null // 只有房主和当前画手知道
+  let link = createWordLink() // 答案只有房主和当前画手知道
+  let wordAcked = false // 房主：画手是否确认收到词
+  let lastReqAt = 0 // 画手：上次主动要词的时间（别刷屏）
   let used = []
   let advanceAt = 0
   let starting = false
@@ -98,8 +107,12 @@ export function mount(container, ctx) {
         el('small', null, state.result.correct ? '猜中了' : '时间到')
       )
     }
-    if (amDrawer() && word) {
-      return wordBox.replaceChildren(el('span', null, word), el('small', null, '你来画'))
+    if (amDrawer()) {
+      if (link.word) return wordBox.replaceChildren(el('span', null, link.word), el('small', null, '你来画'))
+      if (state.phase === 'drawing') {
+        // 词还在路上：给个中间态，别让画手以为没题目
+        return wordBox.replaceChildren(el('span', null, '正在获取题目…'), el('small', null, '你来画'))
+      }
     }
     return wordBox.replaceChildren(
       el('span', null, state.masked || '＿'),
@@ -134,6 +147,13 @@ export function mount(container, ctx) {
 
   /* ---------- 房主：回合管理 ---------- */
 
+  /** 房主把词发给画手（客人）。动作可能丢、也可能比状态先到，所以确认前会周期性重发 */
+  function sendWordToDrawer(force = false) {
+    if (!ctx.isHost || !state || !link.word || !ctx.otherId) return
+    if (!force && !hostShouldSendWord(state, {drawerIsGuest: state.drawer === 'guest', acked: wordAcked})) return
+    ctx.send('word', {word: link.word, round: link.round}, {target: ctx.otherId})
+  }
+
   async function hostStartRound() {
     if (starting) return
     starting = true
@@ -143,13 +163,14 @@ export function mount(container, ctx) {
       const drawer = round % 2 === 1 ? 'host' : 'guest'
       const picked = pickWord(used)
       used = [...used, picked.w]
-      word = picked.w
+      link = {word: picked.w, round}
+      wordAcked = false
       await ctx.setState(
         startRound(current, {round, drawer, word: picked.w, category: picked.c, now: ctx.now()})
       )
       ink.clear()
       ctx.send('inkclear', {})
-      if (drawer === 'guest' && ctx.otherId) ctx.send('word', {word: picked.w}, {target: ctx.otherId})
+      sendWordToDrawer()
     } finally {
       starting = false
     }
@@ -157,9 +178,9 @@ export function mount(container, ctx) {
 
   function hostJudge(text, role) {
     const current = ctx.state()
-    if (!current || current.phase !== 'drawing' || !word) return
+    if (!current || current.phase !== 'drawing' || !link.word) return
     if (role === current.drawer) return
-    const result = applyGuess(current, {word, guess: text, now: ctx.now()})
+    const result = applyGuess(current, {word: link.word, guess: text, now: ctx.now()})
     if (!result.ok) return
     if (result.correct) {
       ctx.send('guessres', {text, correct: true, points: result.points})
@@ -180,7 +201,7 @@ export function mount(container, ctx) {
       return
     }
     if (current.phase === 'drawing' && ctx.now() >= current.endsAt) {
-      const result = applyTimeout(current, {word})
+      const result = applyTimeout(current, {word: link.word})
       if (result.ok) ctx.setState(result.state)
       return
     }
@@ -286,6 +307,10 @@ export function mount(container, ctx) {
   const hostTimer = setInterval(() => {
     if (ctx.isHost) hostTick()
   }, 250)
+  // 房主：画手确认收到词之前每 1.5 秒重发一次（动作可能丢，也可能比状态先到）
+  const wordTimer = setInterval(() => {
+    if (ctx.isHost) sendWordToDrawer()
+  }, 1500)
   updateRoles()
 
   return {
@@ -296,14 +321,23 @@ export function mount(container, ctx) {
       if (newRound || (prev.phase !== 'drawing' && next.phase === 'drawing')) {
         ink.clear()
         advanceAt = 0
-        if (!ctx.isHost) word = null
       }
+      if (newRound) wordAcked = false
+      // 按回合号管理词：只有换回合或离开绘画阶段才丢词，动作先到也不会被清掉
+      link = linkOnState(link, next)
       if (next.phase === 'roundEnd' && next.result) {
-        word = next.result.word
         ctx.audio.play(next.result.correct ? 'correct' : 'wrong')
         if (next.result.correct) {
           ctx.fx.confetti(40)
           ctx.haptics.buzz([20, 40, 20])
+        }
+      }
+      // 画手缺词（动作丢了、或中途重连）就主动向房主要
+      if (needsWord(link, next, {isHost: ctx.isHost, role: ctx.role})) {
+        const now = performance.now()
+        if (now - lastReqAt > 1200) {
+          lastReqAt = now
+          ctx.send('wordreq', {round: next.round})
         }
       }
       updateRoles()
@@ -320,9 +354,18 @@ export function mount(container, ctx) {
         ink.clear()
       } else if (name === 'word') {
         if (from === ctx.hostId && data?.word) {
-          word = data.word
+          link = linkOnWord(link, data)
+          // 确认收到（只有对上当前回合才确认，避免给上一回合的词背书）
+          if (state && state.phase === 'drawing' && state.round === link.round) {
+            ctx.send('wordack', {round: link.round})
+          }
           updateWordBox()
         }
+      } else if (name === 'wordack' && ctx.isHost) {
+        if (Number(data?.round) === link.round) wordAcked = true
+      } else if (name === 'wordreq' && ctx.isHost) {
+        // 画手说没词：不管之前有没有确认过，立刻重发
+        sendWordToDrawer(true)
       } else if (name === 'guess' && ctx.isHost) {
         hostJudge(String(data?.text || ''), ctx.roleOf(from))
       } else if (name === 'guessres') {
@@ -334,6 +377,7 @@ export function mount(container, ctx) {
     destroy() {
       loop.destroy()
       clearInterval(hostTimer)
+      clearInterval(wordTimer)
       countdown.destroy()
       hud.destroy()
       canvas.removeEventListener('pointerdown', onPointerDown)
