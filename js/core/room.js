@@ -1,0 +1,735 @@
+import {NetRoom, ACTION_NAMES, STRATEGIES} from './net.js'
+import {refreshTurnConfig, getTurnStatus, getTurnExpiry, maybeRenewTurn, applyTurnServers} from './turn.js'
+import {store} from './storage.js'
+import {GAMES, isGameId} from '../games/registry.js'
+import {audio} from './audio.js'
+import {fx} from './fx.js'
+import {haptics} from './haptics.js'
+import {el, toast, modal, confirmDialog} from './ui.js'
+
+export const COUNTDOWN_MS = 3200
+
+// 信令策略轮换的时间片长度：两端按同一时间片选同一种公共中继
+const STRATEGY_SLOT_MS = 12000
+
+const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
+
+function randomCode(length = 5) {
+  const bytes = crypto.getRandomValues(new Uint8Array(length))
+  return [...bytes].map((b) => CODE_ALPHABET[b % CODE_ALPHABET.length]).join('')
+}
+
+const ERROR_TEXT = {
+  'room-full': '房间已满，无法加入。',
+  banned: '你已被移出这个房间。',
+  'relay-failed': '信令服务暂时连不上，请检查网络后重试。',
+  'identity-failed': '无法创建本地身份，请确认浏览器允许使用本地存储后重试。',
+  'plugin-failed': '房间初始化失败，请刷新页面重试。',
+  'decrypt-failed': '与对方的握手失败，请确认邀请链接完整。',
+  'handshake-failed': '与对方的握手失败，请重新打开邀请链接。',
+  'peer-connect-failed': '无法与对方直接连通（两边网络互相打不通）。双方都换一下网络（比如手机热点）再试。',
+  'peer-error': '与对方的连接出现异常。'
+}
+
+let sessionSeq = 0
+
+/**
+ * 房间会话：把网络层包装成「大厅 → 准备 → 开始 → 对局 → 结算」的业务流程。
+ * 房主是唯一权威（只有房主能写 room / game 状态）。
+ */
+export class Session {
+  constructor(net, {pinnedStrategy = null} = {}) {
+    this.id = ++sessionSeq
+    this.net = net
+    this.isHost = net.isHost
+    this.selfId = net.selfId
+    this.listeners = new Set()
+    this.status = 'connecting'
+    this.error = null
+    this.latency = null
+    this.skew = 0
+    this.hostLeft = false
+    this.pendingRematch = false
+    this.gameInstance = null
+    this.gameModule = null
+    this.modules = new Map()
+    this.lastRoom = null
+    this.joinedAt = Date.now()
+    this.countdownTimer = 0
+    this.pinnedStrategy = pinnedStrategy
+    this.switching = false
+    this.strategyChanges = 0
+    this.peerSince = 0
+    this.lastPeerAt = 0
+    this.viaRelay = null
+    this.timeOffset = 0
+    this.turnRetryDone = false
+
+    this.offNet = net.onEvent((type, a, b) => this.handleNet(type, a, b))
+    this.offs = ACTION_NAMES.map((name) => net.on(name, (data, context) => this.handleAction(name, data, context)))
+    this.pingTimer = setInterval(() => this.pingOnce(), 3000)
+    this.strategyTimer = setInterval(() => this.tickStrategy(), 3000)
+    this.turnTimer = setInterval(() => this.tickTurn(), 60000)
+    this.syncServerTime()
+  }
+
+  /** TURN 凭证该续期时提前续期，并把新凭证（含过期时间）发给对端 */
+  async tickTurn() {
+    if (!this.otherId) return
+    try {
+      const servers = await maybeRenewTurn(this.net.room)
+      if (servers && servers.length) {
+        const expiresAt = getTurnExpiry()
+        this.net.send('turnshare', {
+          servers: servers.map((server) => ({urls: server.urls, username: server.username, credential: server.credential})),
+          expiresAt: Number.isFinite(expiresAt) ? expiresAt : 0
+        })
+      }
+    } catch {
+      /* 续期失败就等下一轮 */
+    }
+  }
+
+  /* ---------- 创建 / 加入 ---------- */
+
+  static async host({game, roomId, identity, strategy}) {
+    const net = await NetRoom.open({mode: 'host', baseCode: randomCode(), roomId, identity, strategy})
+    const session = new Session(net, {pinnedStrategy: strategy})
+    await session.publishProfile()
+    const restored = net.roomState.get()
+    if (restored && restored.v === 1) {
+      // 房主刷新后回到房间：保留比分，本局作废
+      await net.gameState.set(null)
+      await net.roomState.set((prev) => ({
+        ...prev,
+        phase: 'lobby',
+        winner: null,
+        note: '',
+        startedAt: 0,
+        guestId: null
+      }))
+      if (isGameId(game) && game !== restored.game) await session.changeGame(game)
+      store.rememberHostRoom(net.roomId, session.state?.game || restored.game)
+    } else {
+      const gameId = isGameId(game) ? game : 'gomoku'
+      await net.roomState.set({
+        v: 1,
+        phase: 'lobby',
+        game: gameId,
+        round: 1,
+        scores: {host: 0, guest: 0},
+        hostId: net.selfId,
+        guestId: null,
+        startedAt: 0,
+        countdownMs: COUNTDOWN_MS,
+        winner: null,
+        note: '',
+        endedAt: 0,
+        matchTarget: GAMES[gameId].matchTarget
+      })
+      store.rememberHostRoom(net.roomId, gameId)
+    }
+    return session
+  }
+
+  static async join({roomId, identity, strategy}) {
+    if (!roomId || !roomId.includes('~')) {
+      throw new Error('邀请链接不完整（缺少房主标识），请让房主重新复制完整链接')
+    }
+    const net = await NetRoom.open({mode: 'guest', roomId, identity, strategy})
+    const session = new Session(net, {pinnedStrategy: strategy})
+    await session.publishProfile()
+    return session
+  }
+
+  async publishProfile() {
+    const name = (store.get('name') || '').trim() || '玩家'
+    await this.net.profile.set({name, avatar: store.get('avatar') || '🦊', ready: false})
+  }
+
+  /* ---------- 派生数据 ---------- */
+
+  get state() {
+    return this.net.roomState.get()
+  }
+
+  get gameState() {
+    return this.net.gameState.get()
+  }
+
+  get hostId() {
+    if (this.isHost) return this.selfId
+    const st = this.state
+    if (st?.hostId) return st.hostId
+    for (const [id, info] of Object.entries(this.net.users || {})) {
+      if (info.roles?.includes('admin')) return id
+    }
+    return null
+  }
+
+  /** 对方的 userId（房主视角=客人，客人视角=房主） */
+  get otherId() {
+    const ids = new Set([this.selfId, ...Object.keys(this.net.users || {})])
+    const hostId = this.hostId
+    for (const id of ids) if (id !== this.selfId && id !== hostId) return id
+    for (const id of ids) if (id !== this.selfId) return id
+    return null
+  }
+
+  players() {
+    const profiles = this.net.profile.getAll() || {}
+    const users = this.net.users || {}
+    const hostId = this.hostId
+    const ids = new Set([this.selfId, ...Object.keys(profiles), ...Object.keys(users)])
+    return [...ids].map((id) => {
+      const profile = profiles[id] || {}
+      return {
+        id,
+        name: profile.name || '玩家',
+        avatar: profile.avatar || '🙂',
+        ready: Boolean(profile.ready),
+        isHost: id === hostId,
+        isSelf: id === this.selfId,
+        online: id === this.selfId || Boolean(users[id])
+      }
+    })
+  }
+
+  /** 以房主时钟为准的当前时间（客人用它对齐倒计时） */
+  now() {
+    return Date.now() + this.skew
+  }
+
+  isLive() {
+    const st = this.state
+    if (!st) return false
+    if (st.phase === 'playing') return true
+    if (st.phase === 'countdown') return this.now() >= st.startedAt
+    return false
+  }
+
+  /* ---------- 订阅 ---------- */
+
+  on(fn) {
+    this.listeners.add(fn)
+    return () => this.listeners.delete(fn)
+  }
+
+  emit() {
+    for (const fn of [...this.listeners]) fn(this)
+  }
+
+  /* ---------- 网络事件 ---------- */
+
+  handleNet(type, a, b) {
+    switch (type) {
+      case 'room':
+        this.onRoomState(a)
+        break
+      case 'game':
+        this.gameInstance?.onState?.(a, b?.prev ?? null)
+        this.emit()
+        break
+      case 'profile':
+        this.emit()
+        break
+      case 'userjoin':
+        this.onUserJoin(a)
+        break
+      case 'userleave':
+        this.onUserLeave(a)
+        break
+      case 'error':
+        this.onError(a)
+        break
+    }
+  }
+
+  onRoomState(next) {
+    const prev = this.lastRoom
+    this.lastRoom = next
+    if (!next) {
+      this.emit()
+      return
+    }
+    if (!this.isHost && next.phase === 'countdown' && next.countdownMs) {
+      this.skew = next.startedAt - Date.now() - next.countdownMs
+    }
+    if (!this.isHost && prev && (prev.game !== next.game || prev.round !== next.round)) {
+      // 换游戏或新的一局：客人需要重新准备
+      const mine = this.net.profile.get()
+      if (mine?.ready) this.net.profile.set((p) => ({...p, ready: false}))
+    }
+    if (prev && prev.phase !== next.phase) this.gameInstance?.onPhase?.(next.phase, next)
+    this.status = this.computeStatus()
+    this.emit()
+  }
+
+  computeStatus() {
+    if (this.error) return 'error'
+    if (!this.otherId) return 'searching'
+    if (!this.state) return 'syncing'
+    return 'connected'
+  }
+
+  /** 进入房间后过了多久（毫秒） */
+  get elapsed() {
+    return Date.now() - this.joinedAt
+  }
+
+  /** 房主把房间与对局状态再广播一次：给后加入、或第一次同步没赶上的客人 */
+  async republish() {    if (!this.isHost) return
+    const st = this.state || this.lastRoom
+    if (st) await this.net.roomState.set({...st})
+    const game = this.net.gameState.get()
+    if (game) await this.net.gameState.set({...game})
+  }
+
+  /** 看和某个对端的连接是直连还是走了 TURN 中继（用于连接条提示） */
+  async detectRelay(peerId) {
+    try {
+      const info = this.net.peers?.[peerId]
+      const pc = info?.connection
+      if (!pc || typeof pc.getStats !== 'function') return
+      const stats = await pc.getStats()
+      let relay = false
+      stats.forEach((report) => {
+        if (report.type === 'candidate-pair' && report.state === 'succeeded') {
+          const local = stats.get(report.localCandidateId)
+          if (local && local.candidateType === 'relay') relay = true
+        }
+      })
+      if (this.viaRelay !== relay) {
+        this.viaRelay = relay
+        this.emit()
+      }
+    } catch {
+      /* 拿不到统计信息就不显示 */
+    }
+  }
+
+  /* ---------- 信令策略轮换 ---------- */
+
+  /**
+   * 当前时间片该用哪种信令策略。两端都按各自的时钟算同一个时间片，
+   * 所以即使房主和客人不是同时进房间，也会在同一个时间片里用同一种中继。
+   * 时钟用服务器时间校准过，避免两台设备系统时间差太多导致永远对不上。
+   */
+  strategySlot() {
+    const slot = Math.floor((Date.now() + this.timeOffset) / STRATEGY_SLOT_MS)
+    return STRATEGIES[((slot % STRATEGIES.length) + STRATEGIES.length) % STRATEGIES.length]
+  }
+
+  /** 用服务器时间校准本地时钟（只影响信令轮换的时间片计算） */
+  async syncServerTime() {
+    try {
+      const res = await fetch(location.href, {method: 'HEAD', cache: 'no-store'})
+      const header = res.headers.get('date')
+      if (!header) return
+      const server = new Date(header).getTime()
+      if (Number.isFinite(server)) this.timeOffset = server - Date.now()
+    } catch {
+      /* 拿不到就按本地时钟 */
+    }
+  }
+
+  /** 还没连上对端时，每隔一个时间片换一种公共中继再试 */
+  tickStrategy() {
+    if (this.pinnedStrategy || this.switching || this.error) return
+    const st = this.state
+    if (st && (st.phase === 'countdown' || st.phase === 'playing')) return
+
+    const hasPeer = Boolean(this.otherId)
+    if (hasPeer) {
+      if (!this.peerSince) this.peerSince = Date.now()
+      // 已连上但迟迟拿不到房间状态：主动向房主要一次
+      if (!st) this.net.send('resync', {})
+      // 刚有人连上/断开：给握手和状态同步留出时间，不要马上换策略
+      if (Date.now() - this.lastPeerAt < 20000) return
+      // 连上了却一直同步不到（对端可能已经换走）：超过 10 秒就换一种再试
+      if (st || Date.now() - this.peerSince < 10000) return
+    } else {
+      this.peerSince = 0
+    }
+
+    const next = this.strategySlot()
+    if (next !== this.net.strategy) this.switchStrategy(next)
+  }
+
+  async switchStrategy(next, options = {}) {
+    if (this.switching) return
+    if (next === this.net.strategy && !options.force) return
+    this.switching = true
+    // 切换前先把权威状态记下来：换到新房间后里面是空的，必须由房主重新写回去
+    const roomBefore = this.state || this.lastRoom
+    const gameBefore = this.net.gameState.get()
+    try {
+      const changed = await this.net.switchStrategy(next, options)
+      if (!changed) return
+      this.strategyChanges += 1
+      this.peerSince = 0
+      this.latency = null
+      await this.publishProfile()
+      if (this.isHost) {
+        if (roomBefore) await this.net.roomState.set({...roomBefore})
+        if (gameBefore) await this.net.gameState.set({...gameBefore})
+      }
+      this.status = this.computeStatus()
+      this.emit()
+    } catch (error) {
+      console.warn('切换信令策略失败', error)
+    } finally {
+      this.switching = false
+    }
+  }
+
+  onUserJoin(context) {
+    const userId = context?.userId
+    this.lastPeerAt = Date.now()
+    if (userId && userId !== this.selfId) {
+      audio.play('join')
+      // 连上之后看一下这条连接是直连还是走了 TURN 中继
+      const peerId = context?.peerId
+      if (peerId) setTimeout(() => this.detectRelay(peerId), 2500)
+    }
+    if (this.isHost) {
+      const st = this.state
+      if (st && (st.phase === 'countdown' || st.phase === 'playing')) {
+        this.resetToLobby('对方重新加入了房间，本局已重置')
+      } else if (st && st.guestId !== userId) {
+        this.net.roomState.set((p) => ({...p, guestId: userId}))
+      }
+      // 对方刚连上：把房间和对局状态再发一遍，避免第一次同步没赶上
+      this.republish().catch(() => {})
+    }
+    this.status = this.computeStatus()
+    this.emit()
+  }
+
+  onUserLeave(context) {
+    const userId = context?.userId
+    if (!userId || userId === this.selfId) return
+    this.lastPeerAt = Date.now()
+    this.peerSince = 0
+    this.viaRelay = null
+    audio.play('leave')
+    if (this.isHost) {
+      const st = this.state
+      if (st && st.phase !== 'lobby') this.resetToLobby('对方离开了房间，本局已结束')
+      else toast('对方离开了房间')
+    } else if (!this.hostId || userId === this.hostId) {
+      this.hostLeft = true
+    } else {
+      toast('对方离开了房间')
+    }
+    this.status = this.computeStatus()
+    this.emit()
+  }
+
+  onError(error) {
+    const code = error?.code
+    let text = ERROR_TEXT[code] || `连接出错：${error?.message || '未知错误'}`
+    // 这些是单次连接尝试的失败，不影响已有连接：只提示，不拆房间
+    if (code === 'peer-error' || code === 'handshake-failed' || code === 'decrypt-failed') {
+      toast(text, 'bad')
+      return
+    }
+    if (code === 'relay-failed' && !this.pinnedStrategy) {
+      // 这一种公共中继全都连不上：不等时间片，立刻换下一种
+      const index = STRATEGIES.indexOf(this.net.strategy)
+      const next = STRATEGIES[(index + 1) % STRATEGIES.length]
+      this.switchStrategy(next)
+      return
+    }
+    const st = this.state
+    const inRound = Boolean(st && (st.phase === 'countdown' || st.phase === 'playing'))
+    if (code === 'peer-connect-failed') {
+      // 对局进行中或已经连上对端：不要拆房间、不要整页报错，交给断开/重连逻辑处理
+      if (inRound || this.otherId) {
+        toast('与对方的连接不太稳定，正在尝试恢复…', 'bad')
+        return
+      }
+      if (!this.turnRetryDone) {
+        // 还没连上任何人：如果之前没取到 TURN 凭证，立刻重取一次，带着中继重新进房间
+        this.turnRetryDone = true
+        const turn = getTurnStatus()
+        if (turn.configured && !turn.ready) {
+          refreshTurnConfig()
+            .then((servers) => {
+              if (servers.length) {
+                this.error = null
+                this.switchStrategy(this.net.strategy, {force: true})
+              } else {
+                this.error = {code, text: `${text}（TURN 中继也没取到凭证，无法兜底）`}
+                this.status = 'error'
+                this.emit()
+              }
+            })
+            .catch(() => {
+              this.error = {code, text}
+              this.status = 'error'
+              this.emit()
+            })
+          return
+        }
+      }
+    }
+    this.error = {code: code || 'unknown', text}
+    this.status = 'error'
+    this.emit()
+  }
+
+  handleAction(name, data, context) {
+    const from = context?.userId
+    if (name === 'rematch') {
+      this.onRematch(data, from)
+      return
+    }
+    if (name === 'emote' || name === 'chat') {
+      for (const fn of [...this.listeners]) fn(this, {type: name, data, from})
+      return
+    }
+    if (name === 'turnshare') {
+      applyTurnServers(data?.servers, this.net.room, Number(data?.expiresAt) || 0)
+      return
+    }
+    if (name === 'notice') {
+      if (data?.text) toast(data.text)
+      return
+    }
+    if (name === 'resync') {
+      this.republish().catch(() => {})
+      return
+    }
+    this.gameInstance?.onAction?.(name, data, from)
+  }
+
+  onRematch(data) {
+    if (data?.type === 'req') {
+      if (this.isHost) {
+        this.pendingRematch = true
+        audio.play('ready')
+        this.emit()
+      } else {
+        toast('只有房主可以开始新的一局')
+      }
+    } else if (data?.type === 'res' && !this.isHost) {
+      toast(data.ok ? '房主同意了，再来一局！' : '房主暂时不想再来一局', data.ok ? 'good' : '')
+    }
+  }
+
+  /* ---------- 房主操作 ---------- */
+
+  async setReady(ready) {
+    await this.net.profile.set((p) => ({...p, ready: Boolean(ready)}))
+    audio.play(ready ? 'ready' : 'click')
+  }
+
+  canStart() {
+    const st = this.state
+    if (!this.isHost || !st || st.phase !== 'lobby') return false
+    const other = this.players().find((p) => !p.isSelf)
+    return Boolean(other && other.online && other.ready)
+  }
+
+  async start() {
+    if (!this.canStart()) return false
+    const st = this.state
+    const mod = await this.loadGame(st.game)
+    const startedAt = Date.now() + COUNTDOWN_MS
+    await this.net.gameState.set(null)
+    await this.net.roomState.set((p) => ({
+      ...p,
+      phase: 'countdown',
+      startedAt,
+      countdownMs: COUNTDOWN_MS,
+      winner: null,
+      note: '',
+      endedAt: 0,
+      guestId: this.otherId
+    }))
+    await this.net.gameState.set(mod.createInitial(this.makeCtx()))
+    clearTimeout(this.countdownTimer)
+    this.countdownTimer = setTimeout(() => {
+      const cur = this.state
+      if (cur && cur.phase === 'countdown' && cur.startedAt === startedAt) {
+        this.net.roomState.set((p) => ({...p, phase: 'playing'}))
+      }
+    }, COUNTDOWN_MS + 80)
+    audio.play('start')
+    return true
+  }
+
+  /** 房主在准备阶段换游戏 */
+  async changeGame(gameId) {
+    if (!this.isHost || !isGameId(gameId)) return
+    const st = this.state
+    if (st && st.phase !== 'lobby') return
+    await this.net.gameState.set(null)
+    await this.net.roomState.set((p) => ({
+      ...p,
+      game: gameId,
+      phase: 'lobby',
+      round: 1,
+      scores: {host: 0, guest: 0},
+      winner: null,
+      note: '',
+      startedAt: 0,
+      matchTarget: GAMES[gameId].matchTarget
+    }))
+    if (this.net.roomId) store.rememberHostRoom(this.net.roomId, gameId)
+    audio.play('click')
+  }
+
+  /** 房主结束本局（由游戏模块调用）。winner: 'host' | 'guest' | 'draw' */
+  async endRound(winner, note = '') {
+    if (!this.isHost) return
+    const st = this.state
+    if (!st || (st.phase !== 'playing' && st.phase !== 'countdown')) return
+    const scores = {host: st.scores.host, guest: st.scores.guest}
+    if (winner === 'host' || winner === 'guest') scores[winner] += 1
+    const target = st.matchTarget || 2
+    const phase = winner !== 'draw' && scores[winner] >= target ? 'matchEnd' : 'roundEnd'
+    await this.net.roomState.set((p) => ({...p, phase, scores, winner, note, endedAt: Date.now()}))
+  }
+
+  async confirmRematch() {
+    if (!this.isHost) return
+    const st = this.state
+    if (!st) return
+    this.pendingRematch = false
+    await this.net.gameState.set(null)
+    if (st.phase === 'matchEnd') {
+      await this.net.roomState.set((p) => ({
+        ...p,
+        phase: 'lobby',
+        scores: {host: 0, guest: 0},
+        round: 1,
+        winner: null,
+        note: ''
+      }))
+    } else {
+      await this.net.roomState.set((p) => ({...p, phase: 'lobby', round: p.round + 1, winner: null, note: ''}))
+    }
+  }
+
+  declineRematch() {
+    this.pendingRematch = false
+    this.net.send('rematch', {type: 'res', ok: false})
+    this.emit()
+  }
+
+  async resetToLobby(message) {
+    if (!this.isHost) return
+    await this.net.gameState.set(null)
+    await this.net.roomState.set((p) => ({...p, phase: 'lobby', winner: null, note: '', startedAt: 0}))
+    if (message) toast(message, 'bad')
+  }
+
+  /* ---------- 客人操作 ---------- */
+
+  requestRematch() {
+    audio.play('click')
+    return this.net.send('rematch', {type: 'req'})
+  }
+
+  /* ---------- 对局模块 ---------- */
+
+  async loadGame(gameId) {
+    if (!this.modules.has(gameId)) {
+      this.modules.set(gameId, GAMES[gameId].load())
+    }
+    return this.modules.get(gameId)
+  }
+
+  makeCtx() {
+    const self = this
+    return {
+      session: this,
+      isHost: this.isHost,
+      role: this.isHost ? 'host' : 'guest',
+      selfId: this.selfId,
+      get hostId() {
+        return self.hostId
+      },
+      get otherId() {
+        return self.otherId
+      },
+      roleOf: (userId) => (userId && userId === self.hostId ? 'host' : 'guest'),
+      state: () => self.net.gameState.get(),
+      setState: (next) => {
+        if (!self.isHost) return Promise.reject(new Error('只有房主可以写入权威状态'))
+        return self.net.gameState.set(next)
+      },
+      send: (name, data, options) => self.net.send(name, data, options),
+      /** 每个玩家只能写自己槽位的状态（棋盘快照、球拍位置等） */
+      userState: (namespace, initialValue, config) => self.net.room.makeUserState(namespace, initialValue, config),
+      endRound: (winner, note) => self.endRound(winner, note),
+      live: () => self.isLive(),
+      now: () => self.now(),
+      room: () => self.state,
+      audio,
+      fx,
+      haptics,
+      el,
+      toast,
+      modal,
+      confirmDialog
+    }
+  }
+
+  async mountGame(container) {
+    const st = this.state
+    if (!st || this.gameInstance) return
+    const mod = await this.loadGame(st.game)
+    if (this.gameInstance) return
+    this.gameModule = mod
+    this.gameInstance = mod.mount(container, this.makeCtx())
+    this.gameInstance.onState?.(this.net.gameState.get(), null)
+    this.gameInstance.onPhase?.(st.phase, st)
+  }
+
+  unmountGame() {
+    try {
+      this.gameInstance?.destroy?.()
+    } catch {
+      /* 忽略 */
+    }
+    this.gameInstance = null
+  }
+
+  /* ---------- 杂项 ---------- */
+
+  async pingOnce() {
+    const id = this.otherId
+    if (!id) {
+      if (this.latency !== null) {
+        this.latency = null
+        this.emit()
+      }
+      return
+    }
+    try {
+      const ms = await this.net.ping(id)
+      const next = Math.round(ms)
+      if (next !== this.latency) {
+        this.latency = next
+        this.emit()
+      }
+    } catch {
+      /* 忽略 */
+    }
+  }
+
+  async leave({keepRoom = false} = {}) {
+    clearInterval(this.pingTimer)
+    clearInterval(this.strategyTimer)
+    clearInterval(this.turnTimer)
+    clearTimeout(this.countdownTimer)
+    this.unmountGame()
+    for (const off of this.offs) off()
+    this.offNet?.()
+    if (this.isHost && this.net.roomId && !keepRoom) store.forgetHostRoom(this.net.roomId)
+    await this.net.leave()
+  }
+}
