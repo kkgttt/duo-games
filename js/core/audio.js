@@ -88,6 +88,16 @@ const SOUNDS = {
     ;[523, 659, 784, 1047].forEach((f, i) => tone({type: 'triangle', f, dur: 0.1, vol: 0.16, delay: i * 0.05}))
   },
   garbage: () => tone({type: 'sawtooth', f: 140, to: 80, dur: 0.22, vol: 0.16}),
+  cast: () => tone({type: 'triangle', f: 300, to: 620, dur: 0.12, vol: 0.14}),
+  block: () => {
+    tone({type: 'square', f: 520, to: 380, dur: 0.06, vol: 0.14})
+    noise({dur: 0.04, vol: 0.12, hp: 3000})
+  },
+  parry: () => {
+    tone({type: 'triangle', f: 980, to: 1480, dur: 0.14, vol: 0.2})
+    tone({type: 'sine', f: 1960, dur: 0.1, vol: 0.1, delay: 0.02})
+  },
+  dodge: () => noise({dur: 0.12, vol: 0.12, hp: 1200}),
   correct: () => {
     ;[659, 880, 1175].forEach((f, i) => tone({type: 'triangle', f, dur: 0.14, vol: 0.2, delay: i * 0.07}))
   },

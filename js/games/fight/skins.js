@@ -61,6 +61,25 @@ function drawLimbs(ctx, fighter, time, color) {
     ctx.beginPath()
     ctx.ellipse(dir * w * (r + 0.14), -h * 0.13, w * 0.22, w * 0.13, 0, 0, Math.PI * 2)
     ctx.fill()
+  } else if (fighter.state === 'guard') {
+    // 举盾：两只手一上一下挡在身前
+    ctx.beginPath()
+    ctx.moveTo(dir * w * 0.3, -h * 0.36)
+    ctx.lineTo(dir * w * 0.74, -h * 0.48)
+    ctx.stroke()
+    ctx.beginPath()
+    ctx.arc(dir * w * 0.78, -h * 0.48, w * 0.17, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.beginPath()
+    ctx.arc(dir * w * 0.62, -h * 0.64, w * 0.15, 0, Math.PI * 2)
+    ctx.fill()
+  } else if (fighter.state === 'dodge') {
+    // 闪避：手脚收成一团
+    for (const side of [-1, 1]) {
+      ctx.beginPath()
+      ctx.ellipse(side * w * 0.32, -h * 0.22, w * 0.2, w * 0.12, 0, 0, Math.PI * 2)
+      ctx.fill()
+    }
   } else {
     const step = fighter.state === 'walk' ? Math.sin(time / 70) * w * 0.14 : 0
     const tuck = fighter.state === 'jump' ? h * 0.08 : 0
@@ -209,11 +228,11 @@ function drawSuit(ctx, fighter, {time, cape, role}) {
   ctx.lineJoin = 'round'
   ctx.lineCap = 'round'
   ctx.strokeStyle = OUTLINE
-  ctx.lineWidth = 0.45
+  ctx.lineWidth = 0.55
 
   const limb = (x1, y1, x2, y2, width = 1.5) => {
     ctx.strokeStyle = OUTLINE
-    ctx.lineWidth = width + 0.7
+    ctx.lineWidth = width + 0.8
     ctx.beginPath()
     ctx.moveTo(x1, y1)
     ctx.lineTo(x2, y2)
@@ -235,18 +254,23 @@ function drawSuit(ctx, fighter, {time, cape, role}) {
 
   // 腿
   const step = fighter.state === 'walk' ? Math.sin(time / 70) * w * 0.16 : 0
-  const tuck = fighter.state === 'jump' ? h * 0.06 : 0
+  const tuck = fighter.state === 'jump' ? h * 0.06 : fighter.state === 'dodge' ? h * 0.14 : 0
+  const wide = fighter.state === 'guard' ? w * 0.1 : 0 // 举盾时扎马步
   if (fighter.state === 'kick') {
     const r = reach(fighter, 'kick')
     limb(-dir * w * 0.12, -h * 0.3, -dir * w * 0.2, -tuck)
     limb(dir * w * 0.12, -h * 0.3, dir * w * r, -h * 0.2, 1.7)
     blob(dir * w * (r + 0.12), -h * 0.2, w * 0.2, w * 0.11)
   } else {
-    limb(-dir * w * 0.12 - step, -h * 0.3, -dir * w * 0.2 - step, -tuck)
-    limb(dir * w * 0.12 + step, -h * 0.3, dir * w * 0.2 + step, -tuck)
-    blob(-dir * w * 0.22 - step, -tuck + 0.4, w * 0.17, w * 0.09)
-    blob(dir * w * 0.24 + step, -tuck + 0.4, w * 0.17, w * 0.09)
+    limb(-dir * w * 0.12 - step, -h * 0.3, -dir * w * 0.2 - step - wide, -tuck)
+    limb(dir * w * 0.12 + step, -h * 0.3, dir * w * 0.2 + step + wide, -tuck)
+    blob(-dir * w * 0.22 - step - wide, -tuck + 0.4, w * 0.17, w * 0.09)
+    blob(dir * w * 0.24 + step + wide, -tuck + 0.4, w * 0.17, w * 0.09)
   }
+
+  // 上身：待机时轻轻起伏，走路时跟着步子一颠一颠
+  const bob = fighter.state === 'idle' ? Math.sin(time / 300) * 0.35 : fighter.state === 'walk' ? Math.abs(Math.sin(time / 70)) * 0.4 : 0
+  ctx.translate(0, -bob)
 
   // 身体 + 胸口的 D
   ctx.beginPath()
@@ -258,6 +282,15 @@ function drawSuit(ctx, fighter, {time, cape, role}) {
   ctx.fillStyle = suit
   ctx.fill()
   ctx.stroke()
+  // 身体侧面一条暗影，看起来有体积
+  ctx.fillStyle = 'rgba(0,0,0,.16)'
+  ctx.beginPath()
+  ctx.moveTo(-dir * w * 0.3, -h * 0.64)
+  ctx.quadraticCurveTo(-dir * w * 0.38, -h * 0.45, -dir * w * 0.26, -h * 0.28)
+  ctx.lineTo(-dir * w * 0.1, -h * 0.28)
+  ctx.quadraticCurveTo(-dir * w * 0.2, -h * 0.45, -dir * w * 0.16, -h * 0.64)
+  ctx.closePath()
+  ctx.fill()
   ctx.fillStyle = '#ffffff'
   ctx.font = `bold ${Math.round(h * 0.2)}px sans-serif`
   ctx.textAlign = 'center'
@@ -266,6 +299,7 @@ function drawSuit(ctx, fighter, {time, cape, role}) {
 
   // 手臂
   const swing = fighter.state === 'combo' ? Math.sin(time / 55) : 0
+  const stride = fighter.state === 'walk' ? Math.sin(time / 70) : 0
   if (fighter.state === 'punch' || fighter.state === 'smash') {
     const r = reach(fighter, fighter.state)
     limb(-dir * w * 0.28, -h * 0.6, -dir * w * 0.42, -h * 0.44)
@@ -280,6 +314,24 @@ function drawSuit(ctx, fighter, {time, cape, role}) {
     limb(dir * w * 0.28, -h * 0.6, dir * w * (0.5 - swing * 0.4), -h * 0.62, 1.6)
     blob(dir * w * (0.6 + swing * 0.4), -h * 0.56, w * 0.15, w * 0.14)
     blob(dir * w * (0.6 - swing * 0.4), -h * 0.62, w * 0.15, w * 0.14)
+  } else if (fighter.state === 'guard') {
+    // 举盾：双臂一上一下挡在身前
+    limb(-dir * w * 0.28, -h * 0.6, dir * w * 0.44, -h * 0.5, 1.6)
+    limb(dir * w * 0.28, -h * 0.6, dir * w * 0.52, -h * 0.72, 1.6)
+    blob(dir * w * 0.48, -h * 0.5, w * 0.15, w * 0.14)
+    blob(dir * w * 0.56, -h * 0.74, w * 0.15, w * 0.14)
+  } else if (fighter.state === 'dodge') {
+    // 闪避：抱成一团
+    limb(-dir * w * 0.28, -h * 0.6, -dir * w * 0.08, -h * 0.42, 1.6)
+    limb(dir * w * 0.28, -h * 0.6, dir * w * 0.36, -h * 0.42, 1.6)
+    blob(-dir * w * 0.06, -h * 0.4, w * 0.15, w * 0.14)
+    blob(dir * w * 0.38, -h * 0.4, w * 0.15, w * 0.14)
+  } else if (fighter.state === 'walk') {
+    // 走路：两只手前后摆
+    limb(-dir * w * 0.28, -h * 0.6, -dir * w * 0.32 + stride * w * 0.34, -h * 0.38, 1.5)
+    limb(dir * w * 0.28, -h * 0.6, dir * w * 0.32 - stride * w * 0.34, -h * 0.38, 1.5)
+    blob(-dir * w * 0.32 + stride * w * 0.34, -h * 0.36, w * 0.15, w * 0.14)
+    blob(dir * w * 0.32 - stride * w * 0.34, -h * 0.36, w * 0.15, w * 0.14)
   } else {
     // 叉腰
     limb(-dir * w * 0.28, -h * 0.6, -dir * w * 0.5, -h * 0.48)
@@ -290,6 +342,11 @@ function drawSuit(ctx, fighter, {time, cape, role}) {
 
   // 头
   blob(0, -h * 0.8, w * 0.38, h * 0.17)
+  // 头顶一点高光
+  ctx.fillStyle = 'rgba(255,255,255,.28)'
+  ctx.beginPath()
+  ctx.ellipse(-dir * w * 0.12, -h * 0.9, w * 0.14, h * 0.035, -0.3, 0, Math.PI * 2)
+  ctx.fill()
   // 一大一小的白眼
   const eyeY = -h * 0.83
   const eyes = [

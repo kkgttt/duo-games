@@ -64,6 +64,7 @@ export const ACTION_NAMES = [
   'fightstate', // 大便超人：房主广播对战快照
   'rematch', // 再来一局请求/答复
   'swapfirst', // 交换先后手：请求/答复
+  'loadout', // 准备阶段：客人把自己带的技能告诉房主
   'emote', // 小表情
   'chat', // 聊天文字
   'turnshare', // 房主把续期后的 TURN 凭证发给客人

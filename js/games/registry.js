@@ -1,4 +1,7 @@
 // 游戏注册表：大厅卡片与房间内切换都用它
+import {fightLobbyPanel} from './fight/lobby.js'
+import {pickBotLoadout} from './fight/loadout.js'
+
 export const GAMES = {
   gomoku: {
     id: 'gomoku',
@@ -68,10 +71,12 @@ export const GAMES = {
   fight: {
     id: 'fight',
     name: '大便超人',
-    desc: '横版格斗：走、跳、拳脚，再放 11 种招式和终极大招',
+    desc: '横版格斗：走、跳、拳脚、格挡闪避，上场前自己挑 3 个招式带',
     tag: '格斗',
     matchTarget: 2,
     hasBot: true, // 有人机（js/games/fight/bot.js）
+    lobbyPanel: fightLobbyPanel, // 准备阶段：挑 3 个技能（js/games/fight/lobby.js）
+    botLoadout: () => pickBotLoadout(), // 人机自己挑 3 个
     load: () => import('./fight/index.js')
   }
 }

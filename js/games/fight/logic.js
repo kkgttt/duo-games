@@ -2,6 +2,7 @@
 // 坐标系：舞台宽 100、高 56；x 向右，y 向上，地面在 y = STAGE.floor。
 // 房主权威：房主跑模拟，客人只发输入、收快照。
 // 招式照 4399 版「大便超人」（Doodieman）来：1–11 号招式 + 12 号终极大招，外加轻拳 / 重脚两种普通攻击。
+// 每人上场只带 3 个技能（准备阶段自己挑），另有格挡和闪避两种反制手段。
 
 export const STAGE = {w: 100, h: 56, floor: 8}
 export const FIGHTER = {w: 9, h: 20, speed: 13, jump: 46, gravity: 90, maxHp: 100}
@@ -9,6 +10,24 @@ export const STEP = 1 / 60
 export const ROUND_MS = 60000
 export const HIT_STUN = 0.22
 export const ROLES = ['host', 'guest']
+
+/**
+ * 格挡（按住）：
+ * - 正面来的攻击和飞行物只掉 25% 血，不进入硬直，但会磨护盾
+ * - 护盾磨光就破防（硬直更久）
+ * - 开防后 perfect 秒内挡下 = 完美格挡：不掉血，近身招式反震对手、飞行物原路弹回去
+ */
+export const GUARD = {reduce: 0.75, perfect: 0.2, max: 100, regen: 20, breakStun: 0.7, push: 2.5, parryStun: 0.5}
+
+/** 闪避（按一下）：朝按住的方向（没按就往后）滑一小段，期间无敌 */
+export const DODGE = {time: 0.3, invuln: 0.24, speed: 36, cd: 0.9}
+
+/** 每人带几个技能；不带满就按默认的补齐 */
+export const LOADOUT_SIZE = 3
+export const DEFAULT_LOADOUT = [3, 6, 11]
+
+/** 画面要播的一次性效果（快照里只传编号） */
+export const FX_KINDS = ['', 'block', 'parry', 'break', 'evade']
 
 /** 普通攻击与近身招式：前摇 / 判定 / 收招（秒），range 是从自己身体边缘算起的攻击距离 */
 export const ATTACKS = {
@@ -51,13 +70,30 @@ export const SKILLS = [
 ]
 export const SKILL_COUNT = SKILLS.length
 
-export const EMPTY_INPUT = {left: false, right: false, jump: false, punch: false, kick: false, skill: 0}
+/** skill 是「第几个技能槽」（1–3），不是技能编号 */
+export const EMPTY_INPUT = {left: false, right: false, jump: false, punch: false, kick: false, guard: false, dodge: false, skill: 0}
 
-const BUSY = {punch: 1, kick: 1, smash: 1, hit: 1, cast: 1, lie: 1, dash: 1, combo: 1}
+const BUSY = {punch: 1, kick: 1, smash: 1, hit: 1, cast: 1, lie: 1, dash: 1, combo: 1, dodge: 1}
 
 export function attackDuration(name) {
   const atk = ATTACKS[name]
   return atk ? atk.startup + atk.active + atk.recovery : 0
+}
+
+/** 把任意输入整理成 3 个不重复的技能编号；不够就用默认的补齐 */
+export function normalizeLoadout(list) {
+  const picked = []
+  if (Array.isArray(list)) {
+    for (const item of list) {
+      const n = Number(item)
+      if (SKILLS[n - 1] && !picked.includes(n) && picked.length < LOADOUT_SIZE) picked.push(n)
+    }
+  }
+  for (const n of DEFAULT_LOADOUT) {
+    if (picked.length >= LOADOUT_SIZE) break
+    if (!picked.includes(n)) picked.push(n)
+  }
+  return picked
 }
 
 function makeFighter(x, facing) {
@@ -69,7 +105,7 @@ function makeFighter(x, facing) {
     kb: 0, // 被打飞的横向速度，会自己衰减
     facing,
     hp: FIGHTER.maxHp,
-    state: 'idle', // idle | walk | jump | punch | kick | smash | cast | lie | dash | combo | hit | ko
+    state: 'idle', // idle | walk | jump | punch | kick | smash | cast | lie | dash | combo | hit | guard | dodge | ko
     attack: '',
     t: 0, // 当前状态还剩多久（秒）
     hit: false, // 这一招是否已经打中过
@@ -77,6 +113,14 @@ function makeFighter(x, facing) {
     burst: null, // 连发：{n, every, t, kind}
     combo: 0, // 综合连击已经打出第几段
     lastSkill: 0, // 最近放的是几号技能（给画面冒招式名用）
+    loadout: [...DEFAULT_LOADOUT], // 这局带哪 3 个技能
+    shield: GUARD.max, // 护盾：格挡时磨它，磨光就破防
+    guardT: 0, // 已经举了多久的盾（算完美格挡用）
+    invuln: 0, // 闪避无敌还剩多久
+    dodgeCd: 0, // 闪避冷却
+    dodgeDir: 0, // 闪避往哪边滑
+    fx: 0, // 效果计数：变了就说明有新的格挡 / 闪避效果要播
+    fxKind: '',
     input: {...EMPTY_INPUT},
     prev: {...EMPTY_INPUT}
   }
@@ -89,6 +133,8 @@ export function createFight() {
     fighters: {host: makeFighter(30, 1), guest: makeFighter(70, -1)},
     skins: {host: '', guest: ''}, // 各自选的皮肤 id（只是外观，不影响判定）
     shots: [],
+    shotSeq: 0,
+    freeze: 0, // 顿帧：命中重招时整个画面停一下
     time: ROUND_MS,
     winner: null,
     reason: '',
@@ -96,7 +142,7 @@ export function createFight() {
   }
 }
 
-/** 记下某个人的输入（按键是否按住；skill 是这一帧按下的技能编号，0 表示没按） */
+/** 记下某个人的输入（按键是否按住；skill 是这一帧按下的技能槽，0 表示没按） */
 export function setInput(fight, role, input) {
   const fighter = fight?.fighters?.[role]
   if (!fighter || !input) return false
@@ -106,6 +152,8 @@ export function setInput(fight, role, input) {
     jump: Boolean(input.jump),
     punch: Boolean(input.punch),
     kick: Boolean(input.kick),
+    guard: Boolean(input.guard),
+    dodge: Boolean(input.dodge),
     skill: Number(input.skill) || 0
   }
   return true
@@ -116,6 +164,19 @@ export function setSkin(fight, role, id) {
   if (!fight?.skins || !fight.fighters?.[role]) return false
   fight.skins[role] = typeof id === 'string' ? id : ''
   return true
+}
+
+/** 记下某个人带的 3 个技能 */
+export function setLoadout(fight, role, list) {
+  const fighter = fight?.fighters?.[role]
+  if (!fighter) return false
+  fighter.loadout = normalizeLoadout(list)
+  return true
+}
+
+function markFx(fighter, kind) {
+  fighter.fx += 1
+  fighter.fxKind = kind
 }
 
 function startAttack(fighter, name, role, events) {
@@ -129,7 +190,9 @@ function startAttack(fighter, name, role, events) {
 function spawn(fight, role, kind, yOffset = 0, vyOverride = null) {
   const fighter = fight.fighters[role]
   const spec = SHOTS[kind]
+  fight.shotSeq += 1
   fight.shots.push({
+    id: fight.shotSeq,
     k: spec.k,
     owner: role,
     x: fighter.x + fighter.facing * (FIGHTER.w * 0.6),
@@ -145,12 +208,13 @@ function spawn(fight, role, kind, yOffset = 0, vyOverride = null) {
   })
 }
 
-/** 放技能。成功返回 true；冷却中、硬直中、站着放不了（比如躺屎）返回 false */
+/** 放技能。成功返回 true；没带这个技能、冷却中、硬直中、站着放不了（比如躺屎）返回 false */
 export function useSkill(fight, role, n) {
   const fighter = fight?.fighters?.[role]
   const skill = SKILLS[n - 1]
   if (!fighter || !skill || fight.winner) return false
   if (fighter.state === 'ko' || BUSY[fighter.state] || fighter.cd[n] > 0) return false
+  if (!fighter.loadout.includes(n)) return false
   const grounded = fighter.y <= STAGE.floor + 0.001
   if ((skill.kind === 'lie' || skill.kind === 'smash' || skill.kind === 'dash') && !grounded) return false
   if (skill.kind === 'lob' && skill.key === 'flip' && !grounded) return false
@@ -210,7 +274,54 @@ export function useSkill(fight, role, n) {
   return true
 }
 
-function hurt(target, fromX, dmg, push, lift, role, tag, events) {
+/**
+ * 结算一次命中。返回 'hit' | 'block' | 'parry' | 'evade'：
+ * - 闪避无敌中：什么都没发生（飞行物会直接穿过去）
+ * - 正面举盾：完美格挡（不掉血、反震 / 反弹）或普通格挡（掉一点血、磨护盾，磨光破防）
+ * - 其余：正常扣血、击退、硬直
+ */
+function hurt(fight, target, attacker, shot, fromX, dmg, push, lift, role, tag, events) {
+  if (target.invuln > 0) {
+    markFx(target, 'evade')
+    events.push('evade:' + role)
+    return 'evade'
+  }
+  const front = (fromX - target.x) * target.facing >= -1
+  if (target.state === 'guard' && front) {
+    if (target.guardT <= GUARD.perfect) {
+      markFx(target, 'parry')
+      events.push('parry:' + role)
+      if (shot) {
+        // 弹回去：主人换成挡下它的这一方，掉头，重新计时
+        shot.owner = role === 'host' ? 'guest' : 'host'
+        shot.vx = -shot.vx
+        shot.x = target.x + target.facing * (FIGHTER.w * 0.6)
+        shot.life = SHOT_BY_K[shot.k].life
+      } else if (attacker && attacker.state !== 'ko') {
+        attacker.state = 'hit'
+        attacker.attack = ''
+        attacker.burst = null
+        attacker.t = GUARD.parryStun
+        attacker.kb = -attacker.facing * 6
+      }
+      return 'parry'
+    }
+    target.hp = Math.max(1, target.hp - Math.max(1, Math.round(dmg * (1 - GUARD.reduce))))
+    target.shield -= dmg
+    target.kb = GUARD.push * (target.x >= fromX ? 1 : -1)
+    markFx(target, 'block')
+    events.push('block:' + role)
+    if (target.shield <= 0) {
+      target.shield = 0
+      target.state = 'hit'
+      target.attack = ''
+      target.burst = null
+      target.t = GUARD.breakStun
+      markFx(target, 'break')
+      events.push('break:' + role)
+    }
+    return 'block'
+  }
   target.hp = Math.max(0, target.hp - dmg)
   target.attack = ''
   target.burst = null
@@ -218,16 +329,24 @@ function hurt(target, fromX, dmg, push, lift, role, tag, events) {
   target.t = HIT_STUN
   target.kb = push * (target.x >= fromX ? 1 : -1)
   if (lift) target.vy = Math.max(target.vy, lift)
+  fight.freeze = Math.max(fight.freeze, dmg >= 10 ? 0.09 : 0.05)
   events.push('hit:' + role + ':' + tag)
+  return 'hit'
 }
 
 /**
  * 推进一帧。返回事件数组：
  *   'jump:角色' | 'land:角色' | 'swing:角色:招式' | 'skill:角色:编号' | 'hit:角色:招式' | 'boom' | 'over:胜者'
+ *   | 'guard:角色' | 'dodge:角色' | 'block:角色' | 'parry:角色' | 'break:角色' | 'evade:角色'
  */
 export function step(fight, dt = STEP) {
   const events = []
   if (!fight || fight.winner) return events
+  if (fight.freeze > 0) {
+    // 顿帧：这一帧什么都不动（连 tick 都不加，按键留到下一帧）
+    fight.freeze = Math.max(0, fight.freeze - dt)
+    return events
+  }
   const {host, guest} = fight.fighters
 
   for (const role of ROLES) {
@@ -235,11 +354,13 @@ export function step(fight, dt = STEP) {
     for (let i = 1; i <= SKILL_COUNT; i++) {
       if (fighter.cd[i] > 0) fighter.cd[i] = Math.max(0, fighter.cd[i] - dt)
     }
+    if (fighter.invuln > 0) fighter.invuln = Math.max(0, fighter.invuln - dt)
+    if (fighter.dodgeCd > 0) fighter.dodgeCd = Math.max(0, fighter.dodgeCd - dt)
     const other = fight.fighters[role === 'host' ? 'guest' : 'host']
     const input = fighter.input
     const grounded = fighter.y <= STAGE.floor + 0.001
 
-    if (BUSY[fighter.state] && fighter.state !== 'dash' && fighter.state !== 'combo') {
+    if (BUSY[fighter.state] && fighter.state !== 'dash' && fighter.state !== 'combo' && fighter.state !== 'dodge') {
       fighter.t -= dt
       if (fighter.t <= 0) {
         fighter.state = 'idle'
@@ -258,34 +379,71 @@ export function step(fight, dt = STEP) {
         fighter.combo = 0
       }
     }
+    if (fighter.state === 'dodge') {
+      fighter.t -= dt
+      if (fighter.t <= 0) {
+        fighter.state = 'idle'
+        fighter.t = 0
+      }
+    }
     const busy = Boolean(BUSY[fighter.state])
 
     if (busy) {
-      fighter.vx = fighter.state === 'dash' ? fighter.facing * 42 : 0
+      if (fighter.state === 'dash') fighter.vx = fighter.facing * 42
+      else if (fighter.state === 'dodge') fighter.vx = fighter.dodgeDir * DODGE.speed
+      else fighter.vx = 0
     } else {
       // 自动面向对手：触屏上不用自己转身
       if (Math.abs(other.x - fighter.x) > 0.5) fighter.facing = other.x > fighter.x ? 1 : -1
-      // 技能：按下数字键的那一帧触发
-      if (input.skill) {
-        if (useSkill(fight, role, input.skill)) events.push('skill:' + role + ':' + input.skill)
-      } else if (grounded) {
-        // 普通攻击：按下的瞬间触发（拳优先于脚），只能站在地上出
-        if (input.punch && !fighter.prev.punch) startAttack(fighter, 'punch', role, events)
-        else if (input.kick && !fighter.prev.kick) startAttack(fighter, 'kick', role, events)
-      }
-      const free = fighter.state === 'idle' || fighter.state === 'walk' || fighter.state === 'jump'
-      if (free) {
-        const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0)
-        fighter.vx = dir * FIGHTER.speed
-        if (grounded && input.jump && !fighter.prev.jump) {
-          fighter.vy = FIGHTER.jump
-          events.push('jump:' + role)
+      const dir = (input.right ? 1 : 0) - (input.left ? 1 : 0)
+      if (input.guard && grounded) {
+        // 举盾：站着不动，挡正面
+        if (fighter.state !== 'guard') {
+          fighter.state = 'guard'
+          fighter.guardT = 0
+          events.push('guard:' + role)
+        } else {
+          fighter.guardT += dt
         }
-        if (!grounded || fighter.vy > 0) fighter.state = 'jump'
-        else fighter.state = dir !== 0 ? 'walk' : 'idle'
-      } else if (fighter.state !== 'dash') {
         fighter.vx = 0
+      } else {
+        if (fighter.state === 'guard') fighter.state = 'idle'
+        if (input.dodge && !fighter.prev.dodge && fighter.dodgeCd <= 0 && grounded) {
+          fighter.state = 'dodge'
+          fighter.t = DODGE.time
+          fighter.invuln = DODGE.invuln
+          fighter.dodgeCd = DODGE.cd
+          fighter.dodgeDir = dir !== 0 ? dir : -fighter.facing
+          fighter.vx = fighter.dodgeDir * DODGE.speed
+          events.push('dodge:' + role)
+        } else {
+          // 技能：按下技能键的那一帧触发（skill 是第几个技能槽）
+          if (input.skill) {
+            const n = fighter.loadout[input.skill - 1]
+            if (n && useSkill(fight, role, n)) events.push('skill:' + role + ':' + n)
+          } else if (grounded) {
+            // 普通攻击：按下的瞬间触发（拳优先于脚），只能站在地上出
+            if (input.punch && !fighter.prev.punch) startAttack(fighter, 'punch', role, events)
+            else if (input.kick && !fighter.prev.kick) startAttack(fighter, 'kick', role, events)
+          }
+          const free = fighter.state === 'idle' || fighter.state === 'walk' || fighter.state === 'jump'
+          if (free) {
+            fighter.vx = dir * FIGHTER.speed
+            if (grounded && input.jump && !fighter.prev.jump) {
+              fighter.vy = FIGHTER.jump
+              events.push('jump:' + role)
+            }
+            if (!grounded || fighter.vy > 0) fighter.state = 'jump'
+            else fighter.state = dir !== 0 ? 'walk' : 'idle'
+          } else if (fighter.state !== 'dash') {
+            fighter.vx = 0
+          }
+        }
       }
+    }
+    // 护盾：不举盾、也没在挨打时慢慢回
+    if (fighter.state !== 'guard' && fighter.state !== 'hit' && fighter.state !== 'ko') {
+      fighter.shield = Math.min(GUARD.max, fighter.shield + GUARD.regen * dt)
     }
     fighter.prev = {...input}
 
@@ -372,7 +530,7 @@ export function step(fight, dt = STEP) {
     }
   }
   for (const hit of hits) {
-    hurt(hit.other, hit.fromX, hit.dmg, hit.push, hit.lift, hit.role, hit.tag, events)
+    hurt(fight, hit.other, fight.fighters[hit.role], null, hit.fromX, hit.dmg, hit.push, hit.lift, hit.role, hit.tag, events)
   }
 
   // 飞行物
@@ -430,11 +588,12 @@ export function step(fight, dt = STEP) {
       if (touching || shot.fuse <= 0) {
         shot.life = 0
         events.push('boom')
-        if (near) hurt(target, shot.x, spec.dmg, spec.push, spec.lift, shot.owner, 'mine', events)
+        if (near) hurt(fight, target, null, null, shot.x, spec.dmg, spec.push, spec.lift, shot.owner, 'mine', events)
       }
     } else if (touching) {
-      shot.life = 0
-      hurt(target, shot.x - Math.sign(shot.vx), spec.dmg, spec.push, spec.lift, shot.owner, 'shot', events)
+      const result = hurt(fight, target, null, shot, shot.x - Math.sign(shot.vx), spec.dmg, spec.push, spec.lift, shot.owner, 'shot', events)
+      // 闪避中：飞行物直接穿过去；完美格挡：已经弹回来了；其余情况用掉
+      if (result !== 'evade' && result !== 'parry') shot.life = 0
     }
   }
   fight.shots = fight.shots.filter((shot) => shot.life > 0)
@@ -480,7 +639,11 @@ function pack(fighter) {
     fighter.state,
     Math.round(fighter.t * 1000),
     fighter.hit ? 1 : 0,
-    fighter.lastSkill || 0
+    fighter.lastSkill || 0,
+    Math.round(fighter.shield),
+    Math.round(fighter.invuln * 1000),
+    fighter.fx,
+    Math.max(0, FX_KINDS.indexOf(fighter.fxKind))
   ]
 }
 
@@ -492,9 +655,10 @@ export function snapshotOf(fight) {
     o: fight.winner,
     r: fight.reason,
     k: [fight.skins.host, fight.skins.guest],
+    l: [fight.fighters.host.loadout, fight.fighters.guest.loadout],
     h: pack(fight.fighters.host),
     g: pack(fight.fighters.guest),
-    p: fight.shots.map((shot) => [shot.k, r1(shot.x), r1(shot.y), r1(shot.vx), r1(shot.vy), shot.owner === 'host' ? 0 : 1, shot.stuck ? 1 : 0]),
+    p: fight.shots.map((shot) => [shot.k, r1(shot.x), r1(shot.y), r1(shot.vx), r1(shot.vy), shot.owner === 'host' ? 0 : 1, shot.stuck ? 1 : 0, shot.id]),
     c: [fight.fighters.host.cd.map(r1), fight.fighters.guest.cd.map(r1)]
   }
 }
@@ -502,7 +666,7 @@ export function snapshotOf(fight) {
 /** 把快照还原成和模拟器一样的结构（客人只画不改） */
 export function parseSnapshot(data) {
   if (!data || !Array.isArray(data.h) || !Array.isArray(data.g)) return null
-  const fighter = (p, cd) => ({
+  const fighter = (p, cd, loadout) => ({
     x: Number(p[0]) || 0,
     y: Number(p[1]) || 0,
     vx: 0,
@@ -515,18 +679,27 @@ export function parseSnapshot(data) {
     t: (Number(p[5]) || 0) / 1000,
     hit: p[6] === 1,
     lastSkill: Number(p[7]) || 0,
+    shield: Number(p[8]) || 0,
+    invuln: (Number(p[9]) || 0) / 1000,
+    fx: Number(p[10]) || 0,
+    fxKind: FX_KINDS[Number(p[11]) || 0] || '',
+    loadout: normalizeLoadout(loadout),
     cd: Array.isArray(cd) ? cd.map((value) => Number(value) || 0) : new Array(SKILL_COUNT + 1).fill(0),
     burst: null,
     combo: 0,
+    guardT: 0,
+    dodgeCd: 0,
+    dodgeDir: 0,
     input: {...EMPTY_INPUT},
     prev: {...EMPTY_INPUT}
   })
   const shots = Array.isArray(data.p)
     ? data.p
         .filter((p) => Array.isArray(p) && SHOT_BY_K[p[0]])
-        .map((p) => {
+        .map((p, index) => {
           const spec = SHOT_BY_K[p[0]]
           return {
+            id: Number(p[7]) || index + 1,
             k: spec.k,
             owner: p[5] === 1 ? 'guest' : 'host',
             x: Number(p[1]) || 0,
@@ -544,9 +717,14 @@ export function parseSnapshot(data) {
     : []
   return {
     t: 'fight',
-    fighters: {host: fighter(data.h, data.c?.[0]), guest: fighter(data.g, data.c?.[1])},
+    fighters: {
+      host: fighter(data.h, data.c?.[0], data.l?.[0]),
+      guest: fighter(data.g, data.c?.[1], data.l?.[1])
+    },
     skins: {host: String(data.k?.[0] || ''), guest: String(data.k?.[1] || '')},
     shots,
+    shotSeq: 0,
+    freeze: 0,
     time: Number(data.ms) || 0,
     winner: data.o || null,
     reason: data.r || '',

@@ -21,6 +21,43 @@
   -webkit-backdrop-filter: blur(14px);
   border-bottom: 1px solid var(--line);
   box-shadow: 0 1px 0 rgba(255, 255, 255, 0.05);
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+/* 拖过之后：悬浮的一条，不再占页面高度 */
+.topbar.is-floating {
+  position: fixed;
+  z-index: 55;
+  width: min(calc(100vw - 24px), 560px);
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow);
+}
+
+.topbar.is-dragging {
+  cursor: grabbing;
+}
+
+/* 横屏矮屏（手机横过来）：顶栏压成一行，少占高度 */
+@media (max-height: 560px) and (orientation: landscape) {
+  .topbar {
+    padding: 5px 10px;
+  }
+
+  .topbar__title {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    font-size: 13px;
+  }
+
+  .topbar__sub {
+    display: inline;
+    font-size: 11px;
+  }
 }
 
 .topbar__title {

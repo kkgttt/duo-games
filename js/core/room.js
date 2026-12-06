@@ -230,6 +230,12 @@ export class Session {
     }
     const id = createBotId()
     this.bot = {id, level: BOT_LEVELS.some((item) => item.id === level) ? level : 'normal', store: createBotStore(id)}
+    // 这款游戏要挑技能的话，人机自己挑一套记进房间状态（准备阶段看得到）
+    const st = this.state
+    const picks = GAMES[st?.game]?.botLoadout?.()
+    if (picks && st && st.phase === 'lobby') {
+      this.net.roomState.set((p) => ({...p, loadout: {...(p.loadout || {}), guest: Session.cleanLoadout(picks)}}))
+    }
     this.status = this.computeStatus()
     audio.play('join')
     this.emit()
@@ -597,6 +603,10 @@ export class Session {
       this.onSwapFirst(data, from)
       return
     }
+    if (name === 'loadout') {
+      this.onLoadout(data, from)
+      return
+    }
     if (name === 'emote' || name === 'chat') {
       for (const fn of [...this.listeners]) fn(this, {type: name, data, from})
       return
@@ -683,6 +693,41 @@ export class Session {
     this.net.roomState.set((p) => ({...p, first: next}))
     toast(message, 'good')
     audio.play('ready')
+  }
+
+  /* ---------- 准备阶段：带哪几个技能（只有大便超人用） ---------- */
+
+  /** 整理成最多 3 个 1–12 的编号 */
+  static cleanLoadout(list) {
+    const out = []
+    if (Array.isArray(list)) {
+      for (const item of list) {
+        const n = Number(item)
+        if (Number.isInteger(n) && n >= 1 && n <= 12 && !out.includes(n) && out.length < 3) out.push(n)
+      }
+    }
+    return out
+  }
+
+  /** 自己改带技能（只在准备阶段）。房主直接写房间状态；客人发给房主，由房主统一写 */
+  setLoadout(list) {
+    const st = this.state
+    if (!st || st.phase !== 'lobby') return false
+    const skills = Session.cleanLoadout(list)
+    if (this.isHost) {
+      this.net.roomState.set((p) => ({...p, loadout: {...(p.loadout || {}), host: skills}}))
+    } else {
+      this.net.send('loadout', {skills})
+    }
+    return true
+  }
+
+  onLoadout(data, from) {
+    if (!this.isHost || !from || from === this.selfId) return
+    const st = this.state
+    if (!st || st.phase !== 'lobby') return
+    const skills = Session.cleanLoadout(data?.skills)
+    this.net.roomState.set((p) => ({...p, loadout: {...(p.loadout || {}), guest: skills}}))
   }
 
   /* ---------- 房主操作 ---------- */

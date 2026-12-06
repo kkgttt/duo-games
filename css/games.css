@@ -490,15 +490,22 @@
   font-size: 14px;
 }
 
+/* 横屏矮屏：技能栏竖着排 3 个，操作键排成两行 */
 .fight-row.is-wide .skill-panel {
-  grid-template-columns: repeat(2, 76px);
-  gap: 4px;
+  grid-template-columns: 128px;
+  max-width: none;
+  gap: 5px;
 }
 
 .fight-row.is-wide .skill-btn {
-  height: 22px;
-  padding: 0 6px;
-  font-size: 10px;
+  height: 28px;
+  font-size: 12px;
+}
+
+.fight-row.is-wide .fight-controls__group {
+  display: grid;
+  grid-template-columns: repeat(3, auto);
+  gap: 6px;
 }
 
 .fight-row.is-wide .skin-bar .chip {
@@ -506,25 +513,27 @@
   font-size: 11px;
 }
 
-/* 技能栏：照原版右侧的数字按钮，1–12 两列排开 */
+/* 技能栏：只放自己带的那 3 个 */
 .skill-panel {
   display: grid;
-  grid-template-columns: repeat(2, 82px);
-  gap: 5px;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+  width: 100%;
+  max-width: 330px;
   flex: none;
 }
 
 .skill-btn {
   display: flex;
   align-items: center;
-  gap: 4px;
-  height: 26px;
-  padding: 0 7px;
+  gap: 5px;
+  height: 34px;
+  padding: 0 9px;
   border-radius: var(--radius-pill);
   border: 1px solid var(--line-strong);
   background: #1a2148;
   color: #fff;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 700;
   white-space: nowrap;
   overflow: hidden;
@@ -554,17 +563,37 @@
 .fight-controls {
   display: flex;
   justify-content: space-between;
-  gap: 12px;
+  flex-wrap: wrap;
+  gap: 8px 12px;
 }
 
 .fight-controls__group {
   display: flex;
+  flex-wrap: wrap;
   gap: 8px;
-  flex: 1;
+  flex: 1 1 auto;
 }
 
 .fight-controls__group:last-child {
   justify-content: flex-end;
+}
+
+/* 准备阶段：挑 3 个技能（12 个按钮排成 3 列） */
+.loadout-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.loadout-grid .chip {
+  display: flex;
+  align-items: center;
+  justify-content: flex-start;
+  gap: 6px;
+  padding: 8px 10px;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
 }
 
 .fight-tip {
