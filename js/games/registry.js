@@ -35,6 +35,15 @@ export const GAMES = {
     tag: '对战',
     matchTarget: 2,
     load: () => import('./blockbattle/index.js')
+  },
+  snake: {
+    id: 'snake',
+    name: '贪吃蛇对战',
+    desc: '两条蛇抢同一份食物，撞墙、撞自己、撞对方都算输',
+    tag: '实时',
+    matchTarget: 2,
+    hasBot: true, // 有人机（js/games/snake/bot.js）
+    load: () => import('./snake/index.js')
   }
 }
 

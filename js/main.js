@@ -175,13 +175,23 @@ function setView(key, build, {force = false} = {}) {
   window.__duoBooted = true
 }
 
+let renderTimer = 0
+
 function scheduleRender() {
   if (renderQueued) return
   renderQueued = true
-  requestAnimationFrame(() => {
+  const run = () => {
+    if (!renderQueued) return
     renderQueued = false
+    clearTimeout(renderTimer)
+    renderTimer = 0
     render()
-  })
+  }
+  requestAnimationFrame(run)
+  // rAF 在后台标签页、被遮挡的视图里可能一直不触发：加一个定时器兜底，
+  // 否则 renderQueued 会永远卡在 true，切回前台后界面就再也不刷新了
+  clearTimeout(renderTimer)
+  renderTimer = setTimeout(run, 120)
 }
 
 function render() {
@@ -421,6 +431,11 @@ function lobbyView() {
     )
   })
 
+  // 单人练习的提示里列出支持人机的游戏（按注册表算，加了新人机不用再改文案）
+  const soloNames = GAME_LIST.filter((game) => game.hasBot)
+    .map((game) => game.name)
+    .join('、')
+
   const modeButtons = [
     {id: 'duo', label: '双人对战'},
     {id: 'solo', label: '单人练习'}
@@ -445,7 +460,7 @@ function lobbyView() {
           }
           modeHint.textContent =
             lobbyMode === 'solo'
-              ? '单人练习：和「人机」对战，不用等朋友。五子棋和桌面冰球支持。'
+              ? `单人练习：和「人机」对战，不用等朋友。${soloNames}支持。`
               : '选一个游戏创建房间，把链接发给朋友，对方准备好就能开始。'
         }
       },

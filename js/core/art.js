@@ -145,5 +145,34 @@ export const ART = {
     `<linearGradient id="bgBlocks" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#12305c"/><stop offset="1" stop-color="#2b1d66"/>
     </linearGradient>`
+  ),
+
+  snake: svg(
+    `
+    <rect width="320" height="200" fill="url(#bgSnake)"/>
+    <circle cx="252" cy="168" r="90" fill="url(#glow)"/>
+    <rect x="40" y="24" width="240" height="152" rx="30" fill="#1c2a6a" stroke="rgba(255,255,255,.22)" stroke-width="2"/>
+    <rect x="40" y="24" width="240" height="58" rx="30" fill="url(#sheen)" opacity=".18"/>
+    <g fill="rgba(255,255,255,.13)">
+      ${Array.from({length: 5}, (_, r) =>
+        Array.from({length: 8}, (_, c) => `<circle cx="${71 + c * 26}" cy="${50 + r * 26}" r="2.2"/>`).join('')
+      ).join('')}
+    </g>
+    <path d="M70 128 L122 128 L122 76 L174 76" fill="none" stroke="url(#g1)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+    <path d="M250 72 L198 72 L198 124 L146 124" fill="none" stroke="url(#g2)" stroke-width="22" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="174" cy="76" r="15" fill="#7b88ff"/>
+    <circle cx="179" cy="69.5" r="4.2" fill="#fff"/><circle cx="179" cy="82.5" r="4.2" fill="#fff"/>
+    <circle cx="180.5" cy="69.5" r="2" fill="#0b1024"/><circle cx="180.5" cy="82.5" r="2" fill="#0b1024"/>
+    <circle cx="146" cy="124" r="15" fill="#ff7bb0"/>
+    <circle cx="141" cy="117.5" r="4.2" fill="#fff"/><circle cx="141" cy="130.5" r="4.2" fill="#fff"/>
+    <circle cx="139.5" cy="117.5" r="2" fill="#0b1024"/><circle cx="139.5" cy="130.5" r="2" fill="#0b1024"/>
+    ${ball(236, 100, 10, '#45e3a0')}
+    ${ball(96, 52, 9, '#45e3a0')}
+    ${sparkle(268, 40, 8, '#ffcb5c')}
+    ${sparkle(56, 152, 6, '#2fdcff', 0.8)}
+  `,
+    `<linearGradient id="bgSnake" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#123a5e"/><stop offset="1" stop-color="#2b1d66"/>
+    </linearGradient>`
   )
 }

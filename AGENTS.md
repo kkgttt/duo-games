@@ -1,6 +1,6 @@
 # AGENTS.md
 
-双人小游戏合集（duo-games）：纯静态站 + WebRTC 点对点的双人对战（五子棋 / 桌面冰球 / 你画我猜 / 方块对战）。无后端、无 npm 依赖、无构建框架；建房 → 发链接 → 对方准备 → 房主开始 → 结算 → 再来一局。
+双人小游戏合集（duo-games）：纯静态站 + WebRTC 点对点的双人对战（五子棋 / 桌面冰球 / 你画我猜 / 方块对战）。无后端、无 npm 依赖、无构建框架；建房 → 发链接 → 对方准备 → 房主开始 → 结算 → 再来一局。带人机（房主本机的虚拟客人，可以单人练习），带先后手的游戏在准备阶段可以交换先后手。
 
 ## Setup commands
 
@@ -22,9 +22,9 @@
 - `index.html` — 单页入口（query 路由 `?room=` / `?game=`），内联兼容垫片与启动守卫
 - `css/` — `tokens.css` 设计变量、`layout.css`、`components.css`、`games.css`（各游戏样式分段）
 - `js/main.js` — 大厅 / 房间 / 对局 / 结算视图与启动流程
-- `js/core/` — `net.js`（trystero 房间封装）、`room.js`（准备/开始/结束/断线）、`turn.js`（TURN 凭证与续期）、`netcheck.js`（网络自检）、`chat.js`（聊天与表情）、`gamekit.js`（画布适配、信息条、倒计时、fitBox）、`ui.js` `audio.js` `fx.js` `haptics.js` `art.js` `router.js` `storage.js`
-- `js/games/registry.js` — 游戏注册表
-- `js/games/<id>/` — `logic.js` 纯逻辑（可单测，不碰 DOM）、`view.js` Canvas 绘制、`index.js` 挂载与联机动作
+- `js/core/` — `net.js`（trystero 房间封装）、`room.js`（准备/开始/结束/断线/交换先后手）、`bot.js`（人机：难度档、虚拟客人的本地用户状态）、`turn.js`（TURN 凭证与续期）、`netcheck.js`（网络自检）、`chat.js`（聊天与表情）、`gamekit.js`（画布适配、信息条、倒计时、fitBox）、`ui.js` `audio.js` `fx.js` `haptics.js` `art.js` `router.js` `storage.js`
+- `js/games/registry.js` — 游戏注册表（`matchTarget` / `hasBot` / `hasFirstMover` / `load`）
+- `js/games/<id>/` — `logic.js` 纯逻辑（可单测，不碰 DOM）、`view.js` Canvas 绘制、`index.js` 挂载与联机动作、`bot.js` 人机 AI（只有带人机的游戏才有）
 - `js/strategy-mqtt.js` — MQTT 信令策略入口（按需加载）
 - `vendor/trystero/` — 固定版本的联机库（trystero 0.27 + nostr/torrent/mqtt 策略 + `@noble/secp256k1`）
 - `vendor/_dl/` — 上述库的下载包与解包目录（来源留档，不要改）
@@ -50,7 +50,8 @@
 
 | 模块 | 文件 | 说明 |
 | --- | --- | --- |
-| 联机与房间 | `js/core/net.js` `room.js` `turn.js` `netcheck.js` | 改动影响所有游戏，单独一个人负责 |
+| 联机与房间 | `js/core/net.js` `room.js` `turn.js` `netcheck.js` | 改动影响所有游戏，单独一个人负责；`room.js` 还管准备阶段的交换先后手（`swapfirst`） |
+| 人机 | `js/core/bot.js` + 各游戏 `js/games/<id>/bot.js` | 基础设施只有一份；新增人机只加自己游戏的 `bot.js` 并在 `registry.js` 标 `hasBot: true` |
 | 视图与启动 | `js/main.js` `js/core/router.js` `storage.js` | 大厅 / 房间 / 结算、启动流程 |
 | 聊天与表情 | `js/core/chat.js` + `css/games.css` 的 `.chat` 段 | 短语与表情表在文件顶部 |
 | 对局部件 | `js/core/gamekit.js` `ui.js` `audio.js` `fx.js` `haptics.js` `art.js` | 公共能力，改动要向后兼容 |
@@ -68,11 +69,13 @@
 
 - 纯 ES 模块，无框架、无 TypeScript；2 空格缩进、单引号、句尾不加分号（跟随现有文件）。
 - 逻辑与绘制分离：`logic.js` 不碰 DOM、`view.js` 只画、`index.js` 负责挂载和收发动作。
+- 人机：`bot.js` = 纯逻辑（选点 / 选目标，可单测）+ 薄外壳（`update` / `onAction` / `destroy`），通过 `ctx.setBot` 登记、动作走 `ctx.botSend`（和真实对端同一个入口）。
+- 先后手：有先后手的游戏在 `createInitial(ctx)` 里读 `ctx.room().first`，并在 `registry.js` 标 `hasFirstMover: true`。
 - 注释和用户可见文案用中文。
 
 ## Testing instructions
 
-- `node --test "tests/*.test.mjs"`（`node:test`，当前 61 项全过）。
+- `node --test "tests/*.test.mjs"`（`node:test`，当前 74 项全过）。
 - 新增或修改规则必须补单测；提交前全部测试通过。
 - 本机双端验证：同一浏览器开两个标签时，第二个标签的链接要加 `&identity=none`，否则会被当成房主。
 
