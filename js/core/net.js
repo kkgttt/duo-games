@@ -57,6 +57,7 @@ export const ACTION_NAMES = [
   'topout', // 方块对战：自己顶出
   'puck', // 冰球：房主广播球状态
   'rematch', // 再来一局请求/答复
+  'swapfirst', // 交换先后手：请求/答复
   'emote', // 小表情
   'chat', // 聊天文字
   'turnshare', // 房主把续期后的 TURN 凭证发给客人

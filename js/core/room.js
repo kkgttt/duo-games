@@ -123,6 +123,7 @@ export class Session {
         scores: {host: 0, guest: 0},
         hostId: net.selfId,
         guestId: null,
+        first: 'host', // 先手；准备阶段双方同意后可以交换
         startedAt: 0,
         countdownMs: COUNTDOWN_MS,
         winner: null,
@@ -592,6 +593,10 @@ export class Session {
       this.onRematch(data, from)
       return
     }
+    if (name === 'swapfirst') {
+      this.onSwapFirst(data, from)
+      return
+    }
     if (name === 'emote' || name === 'chat') {
       for (const fn of [...this.listeners]) fn(this, {type: name, data, from})
       return
@@ -623,6 +628,61 @@ export class Session {
     } else if (data?.type === 'res' && !this.isHost) {
       toast(data.ok ? '房主同意了，再来一局！' : '房主暂时不想再来一局', data.ok ? 'good' : '')
     }
+  }
+
+  /* ---------- 交换先后手：一人提出，双方同意 ---------- */
+
+  /** 当前谁先手（默认房主） */
+  get firstMover() {
+    return this.state?.first === 'guest' ? 'guest' : 'host'
+  }
+
+  /** 这款游戏有先后手吗？现在能不能交换（只在准备阶段）？ */
+  canSwapFirst() {
+    const st = this.state
+    return Boolean(st && st.phase === 'lobby' && GAMES[st.game]?.hasFirstMover)
+  }
+
+  /** 发起交换请求；对方同意后由房主统一执行 */
+  requestSwapFirst() {
+    if (!this.canSwapFirst()) return
+    audio.play('click')
+    if (this.bot) {
+      // 人机不用问，直接同意
+      setTimeout(() => this.applySwapFirst('人机同意了，已交换先后手'), 350)
+      return
+    }
+    this.net.send('swapfirst', {type: 'req'})
+    toast('已发送交换请求，等对方同意')
+  }
+
+  onSwapFirst(data) {
+    if (data?.type === 'req') {
+      confirmDialog('交换先后手', '对方想交换先后手，同意吗？', {okLabel: '同意', cancelLabel: '拒绝'}).then((ok) => {
+        if (!ok) {
+          this.net.send('swapfirst', {type: 'res', ok: false})
+          return
+        }
+        // 房主这边直接执行；客人回一个同意，由房主执行
+        if (this.isHost) this.applySwapFirst()
+        this.net.send('swapfirst', {type: 'res', ok: true})
+      })
+    } else if (data?.type === 'res') {
+      if (!data.ok) {
+        toast('对方拒绝了交换先后手', 'bad')
+        return
+      }
+      if (this.isHost) this.applySwapFirst()
+      else toast('对方同意了，已交换先后手', 'good')
+    }
+  }
+
+  applySwapFirst(message = '已交换先后手') {
+    if (!this.isHost || !this.canSwapFirst()) return
+    const next = this.firstMover === 'guest' ? 'host' : 'guest'
+    this.net.roomState.set((p) => ({...p, first: next}))
+    toast(message, 'good')
+    audio.play('ready')
   }
 
   /* ---------- 房主操作 ---------- */

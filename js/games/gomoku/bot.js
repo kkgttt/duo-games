@@ -50,7 +50,7 @@ function centerBonus(r, c) {
  */
 export function chooseMove(state, role, level = 'normal', rng = Math.random) {
   if (!state || state.winner) return null
-  const mine = stoneOf(role)
+  const mine = stoneOf(role, state.first)
   const theirs = mine === BLACK ? WHITE : BLACK
   const board = state.board
   const cells = []

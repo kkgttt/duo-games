@@ -1,4 +1,4 @@
-import {SIZE, EMPTY, BLACK, inBounds} from './logic.js'
+import {SIZE, EMPTY, BLACK, stoneOf, inBounds} from './logic.js'
 import {fitCanvas} from '../../core/gamekit.js'
 
 // 棋盘绘制（Canvas 2D）。只负责画，不负责规则。
@@ -164,7 +164,7 @@ export function createBoardView(canvas) {
     const ghost = pending || hover
     if (ghost && !state.winner && state.board[ghost[0] * SIZE + ghost[1]] === EMPTY) {
       const [x, y] = cellCenter(ghost[0], ghost[1])
-      const stone = state.turn === 'host' ? BLACK : 2
+      const stone = stoneOf(state.turn, state.first)
       drawStone(ctx, x, y, radius, stone, pending ? 0.55 : 0.3)
     }
 

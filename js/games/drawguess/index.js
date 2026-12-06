@@ -160,7 +160,10 @@ export function mount(container, ctx) {
     try {
       const current = ctx.state()
       const round = current.round + 1
-      const drawer = round % 2 === 1 ? 'host' : 'guest'
+      // 先手决定第 1 回合谁画（准备阶段双方同意后可以交换）
+      const first = ctx.room()?.first === 'guest' ? 'guest' : 'host'
+      const order = first === 'guest' ? ['guest', 'host'] : ['host', 'guest']
+      const drawer = order[(round - 1) % 2]
       const picked = pickWord(used)
       used = [...used, picked.w]
       link = {word: picked.w, round}

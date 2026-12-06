@@ -7,11 +7,12 @@ export const WHITE = 2
 /** 每人每局最多悔几次 */
 export const UNDO_LIMIT = 3
 
-export function createState({undoLimit = UNDO_LIMIT} = {}) {
+export function createState({undoLimit = UNDO_LIMIT, first = 'host'} = {}) {
   return {
     t: 'gomoku',
     board: new Array(SIZE * SIZE).fill(EMPTY),
-    turn: 'host', // 房主执黑先行
+    turn: first, // 先手先行（默认房主；准备阶段双方同意后可以交换）
+    first, // 本局谁先手
     lastMove: null,
     winner: null, // 'host' | 'guest' | 'draw' | null
     winLine: null,
@@ -25,8 +26,9 @@ export function inBounds(r, c) {
   return r >= 0 && r < SIZE && c >= 0 && c < SIZE
 }
 
-export function stoneOf(role) {
-  return role === 'host' ? BLACK : WHITE
+/** 先手执黑。first 是本局先手（默认房主） */
+export function stoneOf(role, first = 'host') {
+  return role === first ? BLACK : WHITE
 }
 
 export function cellAt(board, r, c) {
@@ -70,7 +72,7 @@ export function applyMove(state, role, r, c) {
   if (!inBounds(r, c)) return {ok: false, state, error: '落子在棋盘外'}
   if (cellAt(state.board, r, c) !== EMPTY) return {ok: false, state, error: '这里已经有棋子了'}
 
-  const stone = stoneOf(role)
+  const stone = stoneOf(role, state.first)
   const board = state.board.slice()
   board[r * SIZE + c] = stone
   const line = checkWin(board, r, c, stone)
