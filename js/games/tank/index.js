@@ -1,7 +1,7 @@
 import {createTank, setInput, step, snapshotOf, parseSnapshot, noteFor, EMPTY_INPUT, STEP, GRID} from './logic.js'
 import {createTankView} from './view.js'
 import {createTankBot} from './bot.js'
-import {createHud, createCountdown, createLoop, fitBox} from '../../core/gamekit.js'
+import {createHud, createCountdown, createLoop} from '../../core/gamekit.js'
 import {el} from '../../core/ui.js'
 
 // 前进 / 倒车 / 左转 / 右转 / 开火
@@ -33,13 +33,17 @@ export function createInitial() {
 export function mount(container, ctx) {
   const hud = createHud(ctx)
   const canvas = el('canvas', {'aria-label': '坦克动荡迷宫'})
-  const wrap = el('div', {class: 'stage'}, el('div', {class: 'tank-wrap'}, canvas))
-  const tip = el('div', {class: 'tiny muted tank-tip'}, 'W / ↑ 前进　S / ↓ 倒车　A D / ← → 转向　空格 / J 开炮（子弹撞墙会反弹，也会打到自己）')
-  container.append(hud.node, wrap, tip)
+  const stageBox = el('div', {class: 'tank-wrap'}, canvas)
+  const leftCol = el('div', {class: 'tank-side'})
+  const rightCol = el('div', {class: 'tank-side'})
+  const row = el('div', {class: 'tank-row'}, leftCol, stageBox, rightCol)
+  const controlsRow = el('div', {class: 'tank-controls'})
+  const wrap = el('div', {class: 'stage'}, row)
+  const tip = el('div', {class: 'tiny muted tank-tip'}, 'W / ↑ 前进　S / ↓ 倒车　A D / ← → 转向　空格 / J 开炮；触屏用摇杆 + 开炮键（子弹撞墙会反弹，也会打到自己）')
+  container.append(hud.node, wrap, controlsRow, tip)
 
   const countdown = createCountdown(ctx, wrap)
   const view = createTankView(canvas)
-  const fit = fitBox(wrap.firstChild, {ratio: GRID.rows / GRID.cols})
 
   const myRole = ctx.role
   const theirRole = myRole === 'host' ? 'guest' : 'host'
@@ -58,6 +62,149 @@ export function mount(container, ctx) {
   let stepCount = 0
   let lastInputSent = 0
   let bannerTimer = 0
+
+  /* ---------- 布局：横屏矮屏时摇杆在左、开炮在右；其余情况排在舞台下面 ---------- */
+
+  const ratio = GRID.rows / GRID.cols
+  const isWide = () => window.innerWidth > window.innerHeight && window.innerHeight <= 560
+  let wideMode = null
+  function applyMode() {
+    const wide = isWide()
+    if (wide === wideMode) return
+    wideMode = wide
+    row.classList.toggle('is-wide', wide)
+    container.classList.toggle('is-wide', wide)
+    if (wide) {
+      leftCol.append(stick)
+      rightCol.append(fire)
+      controlsRow.hidden = true
+    } else {
+      controlsRow.hidden = false
+      controlsRow.append(stick, fire)
+    }
+  }
+  function fit() {
+    applyMode()
+    const wide = wideMode
+    const sideW = wide ? leftCol.offsetWidth + rightCol.offsetWidth + 16 : 0
+    const w = wrap.clientWidth - sideW
+    const h = wrap.clientHeight
+    if (w <= 0 || h <= 0) return
+    stageBox.style.width = Math.max(180, Math.floor(Math.min(w, h / ratio))) + 'px'
+  }
+
+  // 强制横屏：手机竖着拿时盖一层提示，并且不接受本地输入（模拟照常跑，不拖累对方）
+  const touch = Boolean(window.matchMedia?.('(pointer: coarse)').matches) || 'ontouchstart' in window
+  const rotate = el(
+    'div',
+    {class: 'rotate-hint', hidden: true},
+    el('div', {class: 'rotate-hint__icon'}, '📱'),
+    el('div', {class: 'rotate-hint__text'}, '请把手机横过来'),
+    el('div', {class: 'tiny muted'}, '坦克动荡是横屏游戏，横过来才玩得爽')
+  )
+  container.append(rotate)
+  const isPortrait = () => window.innerHeight > window.innerWidth
+  const blocked = () => touch && isPortrait()
+
+  /* ---------- 输入：键盘 + 摇杆 + 开炮键 ---------- */
+
+  function setKey(name, down) {
+    if (input[name] === down) return
+    input[name] = down
+    inputDirty = true
+  }
+
+  const stickKnob = el('div', {class: 'tank-stick__knob'})
+  const stick = el('div', {class: 'tank-stick'}, stickKnob, el('span', {class: 'tank-stick__hint'}, '摇杆'))
+  let stickId = null
+
+  // 摇杆：往上推前进、往下拉倒车、往左右打方向；松手回中
+  function setStick(dx, dy) {
+    const reach = stick.clientWidth * 0.3 || 30
+    stickKnob.style.transform = `translate(${dx * reach}px, ${dy * reach}px)`
+    setKey('up', dy < -0.35)
+    setKey('down', dy > 0.35)
+    setKey('left', dx < -0.35)
+    setKey('right', dx > 0.35)
+  }
+  function moveStick(event) {
+    const rect = stick.getBoundingClientRect()
+    const cx = rect.left + rect.width / 2
+    const cy = rect.top + rect.height / 2
+    const reach = rect.width / 2 - stickKnob.offsetWidth / 2 || 30
+    const dx = Math.max(-1, Math.min(1, (event.clientX - cx) / reach))
+    const dy = Math.max(-1, Math.min(1, (event.clientY - cy) / reach))
+    setStick(dx, dy)
+  }
+  const onStickDown = (event) => {
+    event.preventDefault()
+    stickId = event.pointerId
+    stick.classList.add('is-active')
+    moveStick(event)
+    try {
+      stick.setPointerCapture?.(event.pointerId)
+    } catch {
+      /* 捕获失败不影响拖动：指针在别处松开时由 window 上的监听收尾 */
+    }
+  }
+  const onStickMove = (event) => {
+    if (event.pointerId !== stickId) return
+    moveStick(event)
+  }
+  const onStickUp = (event) => {
+    if (event.pointerId !== stickId) return
+    stickId = null
+    stick.classList.remove('is-active')
+    setStick(0, 0)
+  }
+  stick.addEventListener('pointerdown', onStickDown)
+  stick.addEventListener('pointermove', onStickMove)
+  stick.addEventListener('pointerup', onStickUp)
+  stick.addEventListener('pointercancel', onStickUp)
+  stick.addEventListener('contextmenu', (event) => event.preventDefault())
+  // 指针在摇杆外面松开（没捕获成功、或手指滑出屏幕）也要收尾
+  const onWindowUp = (event) => {
+    if (stickId !== null && event.pointerId === stickId) onStickUp(event)
+  }
+  window.addEventListener('pointerup', onWindowUp)
+  window.addEventListener('pointercancel', onWindowUp)
+
+  // 开炮键：按住连发
+  const fire = el('button', {class: 'pad-btn tank-fire'}, '开炮', el('small', null, '空格'))
+  const onFireDown = (event) => {
+    event.preventDefault()
+    fire.setPointerCapture?.(event.pointerId)
+    setKey('fire', true)
+  }
+  const onFireUp = () => setKey('fire', false)
+  fire.addEventListener('pointerdown', onFireDown)
+  fire.addEventListener('pointerup', onFireUp)
+  fire.addEventListener('pointercancel', onFireUp)
+  fire.addEventListener('contextmenu', (event) => event.preventDefault())
+
+  function onKeyDown(event) {
+    const name = KEYMAP[event.key]
+    if (!name) return
+    event.preventDefault()
+    setKey(name, true)
+  }
+  function onKeyUp(event) {
+    const name = KEYMAP[event.key]
+    if (!name) return
+    setKey(name, false)
+  }
+  function releaseAll() {
+    for (const name of Object.keys(input)) input[name] = false
+    // 正在拖摇杆时不清它：有些环境在拖动途中会触发一次 blur，摇杆要等 pointerup / pointercancel 才收
+    if (stickId === null) {
+      stick.classList.remove('is-active')
+      stickKnob.style.transform = ''
+    }
+    inputDirty = true
+  }
+  window.addEventListener('keydown', onKeyDown)
+  window.addEventListener('keyup', onKeyUp)
+  window.addEventListener('blur', releaseAll)
 
   const banner = el('div', {class: 'banner', hidden: true})
   wrap.append(banner)
@@ -105,69 +252,25 @@ export function mount(container, ctx) {
     }
   }
 
-  /* ---------- 输入：键盘 + 屏幕按钮 ---------- */
-
-  function setKey(name, down) {
-    if (input[name] === down) return
-    input[name] = down
-    inputDirty = true
+  fit()
+  window.addEventListener('resize', fit)
+  let observer = null
+  if (typeof ResizeObserver === 'function') {
+    observer = new ResizeObserver(fit)
+    observer.observe(wrap)
   }
-
-  const hold = (label, hint, name, className = 'pad-btn') => {
-    const button = el('button', {class: className}, label, hint ? el('small', null, hint) : null)
-    const down = (event) => {
-      event.preventDefault()
-      button.setPointerCapture?.(event.pointerId)
-      setKey(name, true)
-    }
-    const up = () => setKey(name, false)
-    button.addEventListener('pointerdown', down)
-    button.addEventListener('pointerup', up)
-    button.addEventListener('pointercancel', up)
-    button.addEventListener('contextmenu', (event) => event.preventDefault())
-    return button
-  }
-
-  const dpad = el(
-    'div',
-    {class: 'dpad'},
-    hold('↑', '前进', 'up', 'pad-btn dpad__up'),
-    hold('←', '左转', 'left', 'pad-btn dpad__left'),
-    hold('↓', '倒车', 'down', 'pad-btn dpad__down'),
-    hold('→', '右转', 'right', 'pad-btn dpad__right')
-  )
-  const fire = hold('开炮', '空格', 'fire', 'pad-btn tank-fire')
-  container.append(el('div', {class: 'tank-controls'}, dpad, fire))
-
-  function onKeyDown(event) {
-    const name = KEYMAP[event.key]
-    if (!name) return
-    event.preventDefault()
-    setKey(name, true)
-  }
-  function onKeyUp(event) {
-    const name = KEYMAP[event.key]
-    if (!name) return
-    setKey(name, false)
-  }
-  function releaseAll() {
-    for (const name of Object.keys(input)) input[name] = false
-    inputDirty = true
-  }
-  window.addEventListener('keydown', onKeyDown)
-  window.addEventListener('keyup', onKeyUp)
-  window.addEventListener('blur', releaseAll)
 
   const loop = createLoop((dt) => {
     countdown.update()
     const now = performance.now()
+    const frame = blocked() ? {...EMPTY_INPUT} : input
     if (ctx.isHost && !ended && ctx.live()) {
       bot?.update(dt)
       acc += dt / 1000
       let guard = 0
       while (acc >= STEP && guard++ < 5 && !ended) {
         acc -= STEP
-        setInput(fight, myRole, input)
+        setInput(fight, myRole, frame)
         handleEvents(step(fight))
         if (++stepCount % 2 === 0) ctx.send('tankstate', snapshotOf(fight))
       }
@@ -175,10 +278,11 @@ export function mount(container, ctx) {
     if (!ctx.isHost && !ended && ctx.live() && (inputDirty || now - lastInputSent > 150)) {
       inputDirty = false
       lastInputSent = now
-      ctx.send('tankin', {...input})
+      ctx.send('tankin', {...frame})
     }
     view.draw(ctx.isHost ? fight : latest || fight, dt)
     updateHud()
+    rotate.hidden = !blocked()
   })
   loop.start()
   updateHud()
@@ -218,13 +322,24 @@ export function mount(container, ctx) {
       loop.destroy()
       countdown.destroy()
       hud.destroy()
-      fit()
+      window.removeEventListener('resize', fit)
+      observer?.disconnect()
+      container.classList.remove('is-wide')
       bot?.destroy()
       ctx.setBot?.(null)
       clearTimeout(bannerTimer)
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)
       window.removeEventListener('blur', releaseAll)
+      stick.removeEventListener('pointerdown', onStickDown)
+      stick.removeEventListener('pointermove', onStickMove)
+      stick.removeEventListener('pointerup', onStickUp)
+      stick.removeEventListener('pointercancel', onStickUp)
+      window.removeEventListener('pointerup', onWindowUp)
+      window.removeEventListener('pointercancel', onWindowUp)
+      fire.removeEventListener('pointerdown', onFireDown)
+      fire.removeEventListener('pointerup', onFireUp)
+      fire.removeEventListener('pointercancel', onFireUp)
       container.replaceChildren()
     }
   }
