@@ -1,5 +1,6 @@
 import {createSim, setPaddle, step, snapshotOf, clampPaddle, TABLE, WIN_SCORE, STEP} from './logic.js'
 import {createHockeyView} from './view.js'
+import {createHockeyBot} from './bot.js'
 import {createHud, createCountdown, createLoop, burstAt, fitBox} from '../../core/gamekit.js'
 import {el} from '../../core/ui.js'
 
@@ -20,6 +21,9 @@ export function mount(container, ctx) {
   const sim = createSim() // 房主：权威模拟；客人：只借用初始球拍位置
   const myRole = ctx.role
   const theirRole = myRole === 'host' ? 'guest' : 'host'
+  // 房间里有人机时：它占客人座位，自己算球拍位置（房主这边照常从用户状态里读）
+  const bot = ctx.bot ? createHockeyBot({ctx, sim, level: ctx.bot.level}) : null
+  ctx.setBot?.(bot)
 
   const paddleState = ctx.userState('paddle', null, {
     maxBytes: 256,
@@ -166,6 +170,7 @@ export function mount(container, ctx) {
         if (++stepCount % 2 === 0) ctx.send('puck', snapshotOf(sim))
       }
     }
+    if (bot) bot.update(dt / 1000)
     metrics = view.draw(render())
     updateHud()
   })
@@ -201,6 +206,8 @@ export function mount(container, ctx) {
       countdown.destroy()
       hud.destroy()
       fit()
+      bot?.destroy()
+      ctx.setBot?.(null)
       clearTimeout(bannerTimer)
       offPaddle?.()
       paddleState.clear().catch(() => {})

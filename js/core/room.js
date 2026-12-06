@@ -1,5 +1,6 @@
 import {NetRoom, ACTION_NAMES, STRATEGIES} from './net.js'
 import {refreshTurnConfig, getTurnStatus, getTurnExpiry, maybeRenewTurn, applyTurnServers} from './turn.js'
+import {BOT_LEVELS, BOT_PROFILE, createBotId, createBotStore} from './bot.js'
 import {store} from './storage.js'
 import {GAMES, isGameId} from '../games/registry.js'
 import {audio} from './audio.js'
@@ -64,6 +65,8 @@ export class Session {
     this.viaRelay = null
     this.timeOffset = 0
     this.turnRetryDone = false
+    this.bot = null // 人机（虚拟客人），只有房主会有
+    this.botBrain = null // 当前对局模块提供的人机 AI
 
     this.offNet = net.onEvent((type, a, b) => this.handleNet(type, a, b))
     this.offs = ACTION_NAMES.map((name) => net.on(name, (data, context) => this.handleAction(name, data, context)))
@@ -75,7 +78,7 @@ export class Session {
 
   /** TURN 凭证该续期时提前续期，并把新凭证（含过期时间）发给对端 */
   async tickTurn() {
-    if (!this.otherId) return
+    if (!this.otherId || this.bot) return
     try {
       const servers = await maybeRenewTurn(this.net.room)
       if (servers && servers.length) {
@@ -167,13 +170,18 @@ export class Session {
     return null
   }
 
-  /** 对方的 userId（房主视角=客人，客人视角=房主） */
+  /** 对方的 userId（房主视角=客人，客人视角=房主）；房间里只有人机时就是人机 */
   get otherId() {
     const ids = new Set([this.selfId, ...Object.keys(this.net.users || {})])
     const hostId = this.hostId
     for (const id of ids) if (id !== this.selfId && id !== hostId) return id
     for (const id of ids) if (id !== this.selfId) return id
-    return null
+    return this.bot?.id || null
+  }
+
+  /** 房间里有没有真实的对端（不含人机） */
+  hasRealPeer() {
+    return Object.keys(this.net.users || {}).some((id) => id !== this.selfId)
   }
 
   players() {
@@ -181,7 +189,7 @@ export class Session {
     const users = this.net.users || {}
     const hostId = this.hostId
     const ids = new Set([this.selfId, ...Object.keys(profiles), ...Object.keys(users)])
-    return [...ids].map((id) => {
+    const list = [...ids].map((id) => {
       const profile = profiles[id] || {}
       return {
         id,
@@ -193,6 +201,100 @@ export class Session {
         online: id === this.selfId || Boolean(users[id])
       }
     })
+    if (this.bot) {
+      list.push({
+        id: this.bot.id,
+        name: BOT_PROFILE.name,
+        avatar: BOT_PROFILE.avatar,
+        ready: true,
+        isHost: false,
+        isSelf: false,
+        online: true,
+        isBot: true,
+        level: this.bot.level
+      })
+    }
+    return list
+  }
+
+  /* ---------- 人机（虚拟客人） ---------- */
+
+  /** 房主添加人机：占客人座位、自动准备；真实朋友进来时会自动让位 */
+  addBot({level = 'normal'} = {}) {
+    if (!this.isHost) return false
+    if (this.bot) return true
+    if (this.hasRealPeer()) {
+      toast('房间里已经有人了，不能再加人机')
+      return false
+    }
+    const id = createBotId()
+    this.bot = {id, level: BOT_LEVELS.some((item) => item.id === level) ? level : 'normal', store: createBotStore(id)}
+    this.status = this.computeStatus()
+    audio.play('join')
+    this.emit()
+    return true
+  }
+
+  removeBot({silent = false} = {}) {
+    if (!this.bot) return false
+    this.bot.store.clear()
+    this.bot = null
+    this.botBrain = null
+    const st = this.state
+    if (this.isHost && st && st.phase !== 'lobby') this.resetToLobby(silent ? '' : '人机已离开，本局结束')
+    this.status = this.computeStatus()
+    this.emit()
+    return true
+  }
+
+  setBotLevel(level) {
+    if (!this.bot || !BOT_LEVELS.some((item) => item.id === level)) return
+    this.bot.level = level
+    this.emit()
+  }
+
+  /** 人机发动作：走和真实对端一样的入口（游戏模块按 roleOf(from) 处理） */
+  botSend(name, data) {
+    if (!this.bot) return
+    this.handleAction(name, data, {userId: this.bot.id})
+  }
+
+  /** 人机写自己的「用户状态」（球拍位置等） */
+  botUserStateSet(namespace, value) {
+    this.bot?.store.set(namespace, value)
+  }
+
+  /** 发动作；房间里只有人机时直接交给人机，不走网络 */
+  async send(name, data, options) {
+    const bot = this.bot
+    if (bot) {
+      const target = options?.target
+      if (!target || target === bot.id) this.botBrain?.onAction?.(name, data)
+      return true
+    }
+    return this.net.send(name, data, options)
+  }
+
+  /** 每个玩家只能写自己槽位的状态；有人机时把它那份也并进来（本地，不走网络） */
+  makeUserState(namespace, initialValue, config) {
+    const real = this.net.room.makeUserState(namespace, initialValue, config)
+    const bot = this.bot
+    if (!bot) return real
+    const offs = []
+    return {
+      get: (id) => (id === bot.id ? bot.store.get(namespace) : real.get(id)),
+      getAll: () => ({...real.getAll(), [bot.id]: bot.store.get(namespace)}),
+      set: (value) => real.set(value),
+      onChange: (fn) => {
+        offs.push(real.onChange(fn))
+        offs.push(bot.store.onChange((value, meta) => fn(value, meta)))
+        return () => {
+          for (const off of offs) off()
+          offs.length = 0
+        }
+      },
+      clear: () => real.clear()
+    }
   }
 
   /** 以房主时钟为准的当前时间（客人用它对齐倒计时） */
@@ -386,6 +488,11 @@ export class Session {
   onUserJoin(context) {
     const userId = context?.userId
     this.lastPeerAt = Date.now()
+    if (this.isHost && this.bot && userId && userId !== this.selfId) {
+      // 真人进来了：人机让位
+      this.removeBot({silent: true})
+      toast('真人加入了房间，人机已让位')
+    }
     if (userId && userId !== this.selfId) {
       audio.play('join')
       // 连上之后看一下这条连接是直连还是走了 TURN 中继
@@ -661,9 +768,18 @@ export class Session {
         if (!self.isHost) return Promise.reject(new Error('只有房主可以写入权威状态'))
         return self.net.gameState.set(next)
       },
-      send: (name, data, options) => self.net.send(name, data, options),
-      /** 每个玩家只能写自己槽位的状态（棋盘快照、球拍位置等） */
-      userState: (namespace, initialValue, config) => self.net.room.makeUserState(namespace, initialValue, config),
+      send: (name, data, options) => self.send(name, data, options),
+      /** 每个玩家只能写自己槽位的状态（棋盘快照、球拍位置等）；有人机时并入人机那份 */
+      userState: (namespace, initialValue, config) => self.makeUserState(namespace, initialValue, config),
+      /** 房间里有人机时给它用：id / 难度 / 发动作 / 写自己的用户状态 / 登记 AI */
+      get bot() {
+        return self.bot ? {id: self.bot.id, level: self.bot.level} : null
+      },
+      botSend: (name, data) => self.botSend(name, data),
+      botUserState: (namespace, value) => self.botUserStateSet(namespace, value),
+      setBot: (brain) => {
+        self.botBrain = brain || null
+      },
       endRound: (winner, note) => self.endRound(winner, note),
       live: () => self.isLive(),
       now: () => self.now(),
@@ -696,6 +812,7 @@ export class Session {
       /* 忽略 */
     }
     this.gameInstance = null
+    this.botBrain = null
   }
 
   /* ---------- 杂项 ---------- */
@@ -705,6 +822,14 @@ export class Session {
     if (!id) {
       if (this.latency !== null) {
         this.latency = null
+        this.emit()
+      }
+      return
+    }
+    if (this.bot && id === this.bot.id) {
+      // 人机在本地，没有网络延迟
+      if (this.latency !== 0) {
+        this.latency = 0
         this.emit()
       }
       return
@@ -727,6 +852,8 @@ export class Session {
     clearInterval(this.turnTimer)
     clearTimeout(this.countdownTimer)
     this.unmountGame()
+    this.bot = null
+    this.botBrain = null
     for (const off of this.offs) off()
     this.offNet?.()
     if (this.isHost && this.net.roomId && !keepRoom) store.forgetHostRoom(this.net.roomId)

@@ -14,6 +14,7 @@ import {
 } from './core/turn.js'
 import {runNetworkCheck, describeNetworkCheck} from './core/netcheck.js'
 import {createChat} from './core/chat.js'
+import {BOT_LEVELS} from './core/bot.js'
 import {GAMES, GAME_LIST, isGameId} from './games/registry.js'
 import {ART} from './core/art.js'
 import {el, clear, toast, modal, confirmDialog, copyText, icon} from './core/ui.js'
@@ -39,6 +40,7 @@ let netcheck = null
 let netcheckRunning = false
 let linkTurn = null
 let chat = null
+let lobbyMode = 'duo' // 大厅模式：duo 双人对战 / solo 单人练习（带人机）
 
 /** 对局内的聊天面板（常驻短语 + 小表情） */
 function mountChat() {
@@ -393,10 +395,22 @@ function lobbyView() {
     )
   )
 
-  const cards = GAME_LIST.map((game) =>
-    el(
+  const cards = GAME_LIST.map((game) => {
+    const soloOk = Boolean(game.hasBot)
+    const disabled = lobbyMode === 'solo' && !soloOk
+    return el(
       'button',
-      {class: 'game-card', onclick: () => startHost(game.id)},
+      {
+        class: `game-card ${disabled ? 'is-disabled' : ''}`,
+        'aria-disabled': String(disabled),
+        onclick: () => {
+          if (disabled) {
+            toast('这款游戏暂时没有人机，先找朋友玩吧', 'bad')
+            return
+          }
+          startHost(game.id, {bot: lobbyMode === 'solo'})
+        }
+      },
       el('div', {class: 'game-card__art', html: ART[game.id]}, el('span', {class: 'game-card__tag'}, game.tag)),
       el(
         'div',
@@ -405,7 +419,41 @@ function lobbyView() {
         el('div', {class: 'game-card__desc'}, game.desc)
       )
     )
+  })
+
+  const modeButtons = [
+    {id: 'duo', label: '双人对战'},
+    {id: 'solo', label: '单人练习'}
+  ].map((item) =>
+    el(
+      'button',
+      {
+        type: 'button',
+        class: 'chip',
+        'aria-pressed': String(item.id === lobbyMode),
+        onclick: (event) => {
+          lobbyMode = item.id
+          audio.unlock()
+          audio.play('click')
+          for (const button of modeButtons) {
+            button.setAttribute('aria-pressed', String(button === event.currentTarget))
+          }
+          for (const [index, game] of GAME_LIST.entries()) {
+            const off = lobbyMode === 'solo' && !game.hasBot
+            cards[index].classList.toggle('is-disabled', off)
+            cards[index].setAttribute('aria-disabled', String(off))
+          }
+          modeHint.textContent =
+            lobbyMode === 'solo'
+              ? '单人练习：和「人机」对战，不用等朋友。五子棋和桌面冰球支持。'
+              : '选一个游戏创建房间，把链接发给朋友，对方准备好就能开始。'
+        }
+      },
+      item.label
+    )
   )
+  const modeHint = el('p', {class: 'tiny muted'}, '选一个游戏创建房间，把链接发给朋友，对方准备好就能开始。')
+  const modeSwitch = el('div', {class: 'mode-switch'}, modeButtons)
 
   return el(
     'div',
@@ -416,6 +464,7 @@ function lobbyView() {
       el('h1', {class: 'page__title'}, '双人对战合集'),
       el('p', {class: 'page__desc'}, '选一个游戏创建房间，把链接发给朋友，对方准备好就能开始。')
     ),
+    el('div', {class: 'stack'}, modeSwitch, modeHint),
     IN_APP_UA.test(navigator.userAgent || '')
       ? el(
           'div',
@@ -457,11 +506,11 @@ function ensureName() {
   return true
 }
 
-function startHost(gameId) {
+function startHost(gameId, {bot = false} = {}) {
   audio.unlock()
   if (!ensureName()) return
   audio.play('click')
-  enterRoom({mode: 'host', game: gameId})
+  enterRoom({mode: 'host', game: gameId, bot})
 }
 
 /* ---------------- 房间（准备阶段） ---------------- */
@@ -499,7 +548,7 @@ function renderRoom(st) {
       el('div', {class: `avatar avatar--lg ${player.isHost ? '' : 'avatar--guest'}`}, player.avatar),
       el('div', {class: 'seat__name'}, player.name + (player.isSelf ? '（你）' : '')),
       el('div', {class: 'seat__role'}, role),
-      el('div', {class: 'seat__state'}, player.isHost ? '房主' : player.ready ? '已准备' : '未准备')
+      el('div', {class: 'seat__state'}, player.isHost ? '房主' : player.isBot ? '人机 · 已准备' : player.ready ? '已准备' : '未准备')
     )
   }
 
@@ -517,6 +566,46 @@ function renderRoom(st) {
         guest ? (guest.ready ? '开始游戏' : '等对方准备…') : '等待朋友加入…'
       )
     )
+    // 人机：没人时加一个占客人座位；真人进来会自动让位
+    const bot = session.bot
+    if (!bot && !session.hasRealPeer()) {
+      const supported = Boolean(GAMES[st.game].hasBot)
+      actions.push(
+        el(
+          'button',
+          {
+            class: 'btn btn--block',
+            disabled: !supported,
+            onclick: () => session.addBot({level: store.get('botLevel') || 'normal'})
+          },
+          supported ? '🤖 添加人机' : '🤖 这款游戏暂无人机'
+        )
+      )
+    }
+    if (bot) {
+      actions.push(
+        el(
+          'div',
+          {class: 'bot-bar'},
+          el('span', {class: 'tiny muted'}, '人机难度'),
+          BOT_LEVELS.map((item) =>
+            el(
+              'button',
+              {
+                class: 'chip',
+                'aria-pressed': String(item.id === bot.level),
+                onclick: () => {
+                  store.set('botLevel', item.id)
+                  session.setBotLevel(item.id)
+                }
+              },
+              item.label
+            )
+          ),
+          el('button', {class: 'btn btn--sm', onclick: () => session.removeBot()}, '移除人机')
+        )
+      )
+    }
   } else {
     const ready = Boolean(me?.ready)
     actions.push(
@@ -599,6 +688,7 @@ function renderRoom(st) {
               '复制邀请链接'
             ),
             el('p', {class: 'tiny muted'}, '对方打开链接就会直接进入这个房间。对局中请保持页面在前台，切到后台会暂停。'),
+            session.bot ? el('p', {class: 'tiny muted'}, '已添加人机；真人朋友进来时会自动替换人机。') : null,
             linkTurn && linkTurn.length
               ? el('p', {class: 'tiny muted'}, '这条链接已带上中继凭证：对方即使访问不了凭证接口，也能用中继兜底。')
               : null
@@ -793,7 +883,7 @@ function renderFatal(text) {
 
 /* ---------------- 房间进出 ---------------- */
 
-async function enterRoom({mode, game, roomId}) {
+async function enterRoom({mode, game, roomId, bot = false}) {
   if (entering) return
   entering = true
   renderLoading(mode === 'host' ? '正在创建房间…' : '正在加入房间…')
@@ -807,6 +897,8 @@ async function enterRoom({mode, game, roomId}) {
         ? await Session.host({game, roomId, identity, strategy})
         : await Session.join({roomId, identity, strategy})
     session = next
+    // 单人练习：进来就带上人机
+    if (mode === 'host' && bot) next.addBot({level: store.get('botLevel') || 'normal'})
     renderResult.celebrated = null
     gameKey = ''
     linkTurn = null

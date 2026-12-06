@@ -339,6 +339,37 @@
   line-height: 1.45;
 }
 
+/* 大厅：模式切换（双人对战 / 单人练习） */
+.mode-switch {
+  display: flex;
+  gap: 8px;
+}
+
+.mode-switch .chip {
+  flex: 1;
+  justify-content: center;
+  min-height: 44px;
+  font-size: 14px;
+}
+
+/* 单人练习时，不支持人机的游戏卡片置灰（不用 filter，旧内核也能跑） */
+.game-card.is-disabled {
+  opacity: 0.42;
+  border-style: dashed;
+}
+
+/* 房间：人机难度与移除 */
+.bot-bar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.bot-bar .chip {
+  padding: 7px 12px;
+}
+
 /* 房间 */
 .invite {
   display: flex;
