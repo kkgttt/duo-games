@@ -449,13 +449,61 @@
   height: 100%;
 }
 
-/* 舞台和右侧的技能栏并排 */
+/* 舞台 + 右侧技能栏；横屏矮屏（.is-wide）时左右两栏夹着舞台，把高度让给舞台 */
 .fight-row {
   display: flex;
   align-items: center;
   justify-content: center;
   gap: 8px;
   width: 100%;
+}
+
+.fight-left,
+.fight-right {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 8px;
+}
+
+.fight-left:empty {
+  display: none;
+}
+
+.fight-left .skin-bar {
+  max-width: 150px;
+}
+
+.fight-row.is-wide {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  height: 100%;
+}
+
+.game.is-wide .fight-tip {
+  display: none;
+}
+
+.fight-row.is-wide .pad-btn {
+  min-height: 44px;
+  min-width: 52px;
+  font-size: 14px;
+}
+
+.fight-row.is-wide .skill-panel {
+  grid-template-columns: repeat(2, 76px);
+  gap: 4px;
+}
+
+.fight-row.is-wide .skill-btn {
+  height: 22px;
+  padding: 0 6px;
+  font-size: 10px;
+}
+
+.fight-row.is-wide .skin-bar .chip {
+  padding: 4px 8px;
+  font-size: 11px;
 }
 
 /* 技能栏：照原版右侧的数字按钮，1–12 两列排开 */

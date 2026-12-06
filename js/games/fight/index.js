@@ -2,7 +2,7 @@ import {createFight, setInput, setSkin, step, snapshotOf, parseSnapshot, noteFor
 import {createFightView} from './view.js'
 import {createFightBot} from './bot.js'
 import {SKINS, DEFAULT_SKIN, isSkinId} from './skins.js'
-import {createHud, createCountdown, createLoop, fitBox} from '../../core/gamekit.js'
+import {createHud, createCountdown, createLoop} from '../../core/gamekit.js'
 import {el} from '../../core/ui.js'
 import {store} from '../../core/storage.js'
 
@@ -34,8 +34,10 @@ export function mount(container, ctx) {
   const hud = createHud(ctx)
   const canvas = el('canvas', {'aria-label': '大便超人对战舞台'})
   const stageBox = el('div', {class: 'fight-wrap'}, canvas)
-  const skillPanel = el('div', {class: 'skill-panel'})
-  const wrap = el('div', {class: 'stage'}, el('div', {class: 'fight-row'}, stageBox, skillPanel))
+  const leftCol = el('div', {class: 'fight-left'})
+  const rightCol = el('div', {class: 'fight-right'})
+  const row = el('div', {class: 'fight-row'}, leftCol, stageBox, rightCol)
+  const wrap = el('div', {class: 'stage'}, row)
   const tip = el('div', {class: 'tiny muted fight-tip'}, '走：← →　跳：W / 空格　拳：J　脚：K　技能：数字键 1–9、0、-、=（或点右侧按钮）')
   container.append(hud.node, wrap, tip)
 
@@ -43,8 +45,36 @@ export function mount(container, ctx) {
   const theirRole = myRole === 'host' ? 'guest' : 'host'
   const countdown = createCountdown(ctx, wrap)
   const view = createFightView(canvas)
-  // 舞台按可用高度定宽（右边给技能栏留出位置）：不然画布会比舞台高，把下面的提示、皮肤栏和操作区盖住
-  const fit = fitBox(stageBox, {ratio: STAGE.h / STAGE.w, box: wrap, reserve: () => skillPanel.offsetWidth + 8})
+
+  // 舞台按可用空间定宽：
+  // - 横屏矮屏（手机横过来）：移动键和皮肤挪到舞台左边、拳脚挪到右边（技能栏本来就在右边），舞台把高度用满
+  // - 其余情况：技能栏在舞台右边，移动键、皮肤、拳脚排在舞台下面
+  const ratio = STAGE.h / STAGE.w
+  const isWide = () => window.innerWidth > window.innerHeight && window.innerHeight <= 560
+  let wideMode = null
+  function applyMode() {
+    const wide = isWide()
+    if (wide === wideMode) return
+    wideMode = wide
+    row.classList.toggle('is-wide', wide)
+    container.classList.toggle('is-wide', wide)
+    if (wide) {
+      leftCol.append(moveGroup, skinBar)
+      rightCol.append(skillPanel, actionGroup)
+    } else {
+      rightCol.append(skillPanel)
+      container.append(skinBar, controlsRow)
+    }
+  }
+  function fit() {
+    applyMode()
+    const wide = wideMode
+    const sideW = wide ? leftCol.offsetWidth + rightCol.offsetWidth + 16 : rightCol.offsetWidth + 8
+    const w = wrap.clientWidth - sideW
+    const h = wrap.clientHeight
+    if (w <= 0 || h <= 0) return
+    stageBox.style.width = Math.max(180, Math.floor(Math.min(w, h / ratio))) + 'px'
+  }
 
   // 强制横屏：手机竖着拿时盖一层提示，并且不接受本地输入（模拟照常跑，不拖累对方）
   const touch = Boolean(window.matchMedia?.('(pointer: coarse)').matches) || 'ontouchstart' in window
@@ -79,11 +109,18 @@ export function mount(container, ctx) {
   }
 
   // 技能栏：照原版右侧的数字按钮，1–12
+  const skillPanel = el('div', {class: 'skill-panel'})
+  rightCol.append(skillPanel)
   const skillButtons = SKILLS.map((skill) => {
     const name = el('span', {class: 'skill-btn__name'}, skill.name)
     const button = el(
       'button',
-      {class: `skill-btn ${skill.n === 1 ? 'is-first' : ''}`, type: 'button', title: `${skill.n} ${skill.name}`, onclick: () => pressSkill(skill.n)},
+      {
+        class: `skill-btn ${skill.n === 1 ? 'is-first' : ''}`,
+        type: 'button',
+        title: `${skill.n} ${skill.name}`,
+        onclick: () => pressSkill(skill.n)
+      },
       el('span', {class: 'skill-btn__n'}, String(skill.n)),
       name
     )
@@ -131,21 +168,19 @@ export function mount(container, ctx) {
     button.addEventListener('contextmenu', (event) => event.preventDefault())
     return button
   }
-  container.append(
-    skinBar,
-    el(
-      'div',
-      {class: 'fight-controls'},
-      el('div', {class: 'fight-controls__group'}, hold('←', '左', 'left'), hold('→', '右', 'right')),
-      el(
-        'div',
-        {class: 'fight-controls__group'},
-        hold('跳', 'W', 'jump'),
-        hold('拳', 'J', 'punch'),
-        hold('脚', 'K', 'kick')
-      )
-    )
-  )
+  // 移动键、皮肤、拳脚：横屏矮屏时在舞台两侧（applyMode 会挪位置），其余情况排在舞台下面
+  const moveGroup = el('div', {class: 'fight-controls__group'}, hold('←', '左', 'left'), hold('→', '右', 'right'))
+  const actionGroup = el('div', {class: 'fight-controls__group'}, hold('跳', 'W', 'jump'), hold('拳', 'J', 'punch'), hold('脚', 'K', 'kick'))
+  const controlsRow = el('div', {class: 'fight-controls'}, moveGroup, actionGroup)
+  container.append(skinBar, controlsRow)
+
+  fit()
+  window.addEventListener('resize', fit)
+  let observer = null
+  if (typeof ResizeObserver === 'function') {
+    observer = new ResizeObserver(fit)
+    observer.observe(wrap)
+  }
 
   function onKeyDown(event) {
     const skill = SKILL_KEYS[event.key]
@@ -319,7 +354,9 @@ export function mount(container, ctx) {
       loop.destroy()
       countdown.destroy()
       hud.destroy()
-      fit()
+      window.removeEventListener('resize', fit)
+      observer?.disconnect()
+      container.classList.remove('is-wide')
       bot?.destroy()
       ctx.setBot?.(null)
       clearTimeout(bannerTimer)
