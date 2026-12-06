@@ -673,25 +673,114 @@
   height: 100%;
 }
 
+/* 舞台 + 两侧操作区；横屏矮屏（.is-wide）时摇杆在左、开炮在右，把高度让给舞台 */
+.tank-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 0;
+}
+
+.tank-side {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+
+.tank-side:empty {
+  display: none;
+}
+
+.tank-row.is-wide {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  height: 100%;
+}
+
+.game.is-wide .tank-tip {
+  display: none;
+}
+
 .tank-controls {
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12px;
+  padding-top: 8px;
 }
 
-.tank-controls .dpad {
-  margin: 0;
-  grid-template-columns: repeat(3, 58px);
-  grid-template-rows: repeat(2, 46px);
-  gap: 6px;
+.tank-controls[hidden] {
+  display: none;
+}
+
+/* 摇杆：圆形底盘 + 一个跟着手指走的圆钮（只用 transform 移动） */
+.tank-stick {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 118px;
+  height: 118px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: radial-gradient(circle at 50% 45%, rgba(108, 123, 255, 0.22), rgba(20, 26, 52, 0.9));
+  box-shadow: var(--shadow-sm);
+  touch-action: none;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: grab;
+}
+
+.tank-stick.is-active {
+  cursor: grabbing;
+  border-color: var(--brand-2);
+}
+
+.tank-stick__knob {
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  background: linear-gradient(180deg, #8f9bff, #5563e8);
+  box-shadow: 0 4px 12px rgba(3, 6, 20, 0.5);
+  pointer-events: none;
+}
+
+.tank-stick__hint {
+  position: absolute;
+  bottom: -18px;
+  left: 0;
+  right: 0;
+  text-align: center;
+  font-size: 11px;
+  color: var(--text-mute);
+  pointer-events: none;
 }
 
 .tank-fire {
-  min-width: 84px;
-  min-height: 84px;
+  flex: none;
+  min-width: 92px;
+  min-height: 92px;
   border-radius: 50%;
   font-size: 17px;
+}
+
+.tank-row.is-wide .tank-stick {
+  width: 112px;
+  height: 112px;
+}
+
+.tank-row.is-wide .tank-stick__knob {
+  width: 48px;
+  height: 48px;
+}
+
+.tank-row.is-wide .tank-fire {
+  min-width: 84px;
+  min-height: 84px;
 }
 
 .tank-tip {
