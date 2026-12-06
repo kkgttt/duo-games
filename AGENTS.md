@@ -62,7 +62,7 @@
 | 贪吃蛇对战 | `js/games/snake/*` + `tests/snake.test.mjs` | 房主权威模拟；客人发方向（`snakein`），房主广播地图（`snakestate`） |
 | 记忆翻牌 | `js/games/memory/*` + `tests/memory.test.mjs` | 回合制、有先后手；牌面在权威状态里，客人发 `flip` |
 | 反应力抢答 | `js/games/react/*` + `tests/react.test.mjs` | 按房主时钟亮灯；客人发 `buzz`，房主判定先后 |
-| 大便超人 | `js/games/fight/*` + `tests/fight.test.mjs` | 横版格斗，强制横屏；客人发 `fightin`，房主广播 `fightstate` |
+| 大便超人 | `js/games/fight/*` + `tests/fight.test.mjs` | 横版格斗，强制横屏；客人发 `fightin`，房主广播 `fightstate`；皮肤在 `js/games/fight/skins.js`（加皮肤只改这张表） |
 | 样式 | `css/*.css` | `games.css` 分段，各游戏只改自己那段 |
 | 第三方 | `vendor/**` | 不要动 |
 | 工具与部署辅助 | `tools/` `server/turn-worker.js` `package.json` | |
@@ -80,7 +80,7 @@
 
 ## Testing instructions
 
-- `node --test "tests/*.test.mjs"`（`node:test`，当前 135 项全过）。
+- `node --test "tests/*.test.mjs"`（`node:test`，当前 137 项全过）。
 - 新增或修改规则必须补单测；提交前全部测试通过。
 - 本机双端验证：同一浏览器开两个标签时，第二个标签的链接要加 `&identity=none`，否则会被当成房主。
 

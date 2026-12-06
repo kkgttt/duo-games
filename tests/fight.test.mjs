@@ -10,11 +10,13 @@ import {
   attackDuration,
   createFight,
   setInput,
+  setSkin,
   step,
   noteFor,
   snapshotOf,
   parseSnapshot
 } from '../js/games/fight/logic.js'
+import {SKINS, DEFAULT_SKIN, isSkinId, skinById} from '../js/games/fight/skins.js'
 
 function press(fight, role, input) {
   assert.equal(setInput(fight, role, {...EMPTY_INPUT, ...input}), true)
@@ -226,6 +228,50 @@ test('setInput：不存在的人或空输入直接忽略', () => {
   assert.equal(setInput(fight, 'nobody', {left: true}), false)
   assert.equal(setInput(fight, 'host', null), false)
   assert.equal(setInput(null, 'host', {left: true}), false)
+})
+
+test('皮肤：只是外观，跟着快照带给对方，不影响战斗', () => {
+  const fight = createFight()
+  assert.deepEqual(fight.skins, {host: '', guest: ''})
+  assert.equal(setSkin(fight, 'host', 'round'), true)
+  assert.equal(setSkin(fight, 'guest', 'gold'), true)
+  assert.equal(setSkin(fight, 'nobody', 'poop'), false)
+  assert.equal(setSkin(null, 'host', 'poop'), false)
+  assert.equal(setSkin(fight, 'host', 123), true)
+  assert.equal(fight.skins.host, '', '不是字符串就清空')
+
+  setSkin(fight, 'host', 'round')
+  const parsed = parseSnapshot(JSON.parse(JSON.stringify(snapshotOf(fight))))
+  assert.deepEqual(parsed.skins, {host: 'round', guest: 'gold'})
+  assert.equal(parsed.fighters.host.hp, fight.fighters.host.hp, '皮肤不影响血量')
+
+  // 同一份输入、同一套皮肤，结果不变
+  const play = (skin) => {
+    const f = face(createFight(), 30)
+    setSkin(f, 'host', skin)
+    for (let i = 0; i < 120; i++) {
+      press(f, 'host', {right: i % 60 < 30, punch: i % 45 === 0})
+      press(f, 'guest', {left: i % 80 < 40})
+      step(f)
+    }
+    return JSON.stringify({h: snapshotOf(f).h, g: snapshotOf(f).g})
+  }
+  assert.equal(play('poop'), play('gold'))
+})
+
+test('皮肤表：默认皮肤存在，不认识的 id 退回默认，每款都有名字和画法', () => {
+  assert.equal(DEFAULT_SKIN, 'poop')
+  assert.equal(isSkinId('poop'), true)
+  assert.equal(isSkinId('round'), true)
+  assert.equal(isSkinId('没有这个'), false)
+  assert.equal(isSkinId(undefined), false)
+  assert.equal(skinById('没有这个').id, DEFAULT_SKIN)
+  for (const skin of SKINS) {
+    assert.ok(skin.id, '要有 id')
+    assert.ok(skin.name, '要有名字')
+    assert.equal(typeof skin.draw, 'function', '要有画法')
+  }
+  assert.equal(new Set(SKINS.map((skin) => skin.id)).size, SKINS.length, 'id 不能重复')
 })
 
 test('快照：打包再还原后和模拟器里的内容一致', () => {
