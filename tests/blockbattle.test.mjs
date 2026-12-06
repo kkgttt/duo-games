@@ -4,6 +4,8 @@ import {
   COLS,
   ROWS,
   PIECES,
+  COLORS,
+  PALETTE,
   createGame,
   move,
   rotate,
@@ -175,4 +177,12 @@ test('碰撞检测：越界与重叠', () => {
 test('等级越高下落越快', () => {
   assert.ok(gravityMs(1) > gravityMs(5))
   assert.ok(gravityMs(20) >= 110)
+})
+
+test('每种方块都有对应颜色（当前方块、落点虚影和「下一个」预览靠它上色）', () => {
+  for (const type of Object.keys(PIECES)) {
+    assert.ok(COLORS[type], `${type} 缺少颜色编号`)
+    assert.ok(PALETTE[COLORS[type]], `${type} 在调色板里没有颜色`)
+  }
+  assert.ok(PALETTE[COLORS.garbage], '垃圾行也要有颜色')
 })

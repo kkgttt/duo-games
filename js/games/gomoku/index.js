@@ -157,7 +157,7 @@ export function mount(container, ctx) {
           ctx.haptics.buzz(10)
           const [x, y] = view.cellCenter(next.lastMove[0], next.lastMove[1])
           const dpr = canvas.width / (canvas.getBoundingClientRect().width || 1)
-          burstAt(ctx, canvas, x * dpr, y * dpr, '#22d3ee')
+          burstAt(ctx, canvas, x * dpr, y * dpr, '#2fdcff')
         }
       }
       if (next.winner && !finished) {

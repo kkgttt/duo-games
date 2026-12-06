@@ -1,9 +1,12 @@
-import {COLS, ROWS, PALETTE, cellsOf, PIECES} from './logic.js'
+import {COLS, ROWS, PALETTE, COLORS, cellsOf, PIECES} from './logic.js'
 import {fitCanvas} from '../../core/gamekit.js'
+
+/** 方块类型是字母（I/O/T…），调色板按数字索引：这里做一次转换 */
+const colorOf = (type) => PALETTE[COLORS[type]] || '#888'
 
 function cellRect(ctx, x, y, size, color, alpha = 1) {
   const inset = size * 0.06
-  const r = Math.max(1.5, size * 0.18)
+  const r = Math.max(1.5, size * 0.22)
   ctx.save()
   ctx.globalAlpha = alpha
   ctx.fillStyle = color
@@ -18,8 +21,11 @@ function cellRect(ctx, x, y, size, color, alpha = 1) {
   ctx.arcTo(px, py, px + s, py, r)
   ctx.closePath()
   ctx.fill()
-  ctx.fillStyle = 'rgba(255,255,255,.22)'
-  ctx.fillRect(px + s * 0.14, py + s * 0.12, s * 0.72, s * 0.14)
+  // 果冻质感：顶部一条高光 + 底部一条暗边
+  ctx.fillStyle = 'rgba(255,255,255,.34)'
+  ctx.fillRect(px + s * 0.16, py + s * 0.12, s * 0.68, s * 0.13)
+  ctx.fillStyle = 'rgba(0,0,0,.18)'
+  ctx.fillRect(px + s * 0.1, py + s * 0.82, s * 0.8, s * 0.1)
   ctx.restore()
 }
 
@@ -35,9 +41,9 @@ export function renderBoard(canvas, view, {ghost = true} = {}) {
   ctx.clearRect(0, 0, w, h)
 
   // 背景与网格
-  ctx.fillStyle = 'rgba(8,12,28,.72)'
+  ctx.fillStyle = 'rgba(14,20,48,.78)'
   ctx.fillRect(ox, oy, cell * COLS, cell * ROWS)
-  ctx.strokeStyle = 'rgba(255,255,255,.06)'
+  ctx.strokeStyle = 'rgba(255,255,255,.08)'
   ctx.lineWidth = 1
   ctx.beginPath()
   for (let c = 1; c < COLS; c++) {
@@ -77,14 +83,14 @@ export function renderBoard(canvas, view, {ghost = true} = {}) {
         for (const [px, py] of PIECES[cur.type][cur.rot]) {
           const ty = y + py
           if (ty < 0) continue
-          cellRect(ctx, ox + (cur.x + px) * cell, oy + ty * cell, cell, PALETTE[cur.type], 0.22)
+          cellRect(ctx, ox + (cur.x + px) * cell, oy + ty * cell, cell, colorOf(cur.type), 0.22)
         }
       }
       void probe
     }
     for (const [x, y] of cellsOf(cur)) {
       if (y < 0) continue
-      cellRect(ctx, ox + x * cell, oy + y * cell, cell, PALETTE[cur.type])
+      cellRect(ctx, ox + x * cell, oy + y * cell, cell, colorOf(cur.type))
     }
   }
 
@@ -104,5 +110,5 @@ export function renderPiece(canvas, type) {
   const cell = Math.min(w / (width + 0.6), h / (height + 0.6))
   const ox = (w - width * cell) / 2 - Math.min(...xs) * cell
   const oy = (h - height * cell) / 2 - Math.min(...ys) * cell
-  for (const [x, y] of cells) cellRect(ctx, ox + x * cell, oy + y * cell, cell, PALETTE[type])
+  for (const [x, y] of cells) cellRect(ctx, ox + x * cell, oy + y * cell, cell, colorOf(type))
 }

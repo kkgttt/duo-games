@@ -270,7 +270,10 @@
   border-radius: var(--radius);
   overflow: hidden;
   border: 1px solid var(--line);
-  background: #f7f8fc;
+  /* 纸张：浅色底 + 一层淡淡的点阵，画起来更像在本子上 */
+  background-color: #f7f8fc;
+  background-image: radial-gradient(rgba(27, 31, 59, 0.12) 1px, transparent 1.5px);
+  background-size: 18px 18px;
   box-shadow: var(--shadow);
 }
 

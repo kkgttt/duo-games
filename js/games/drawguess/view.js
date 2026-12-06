@@ -1,6 +1,6 @@
 import {fitCanvas} from '../../core/gamekit.js'
 
-export const PALETTE = ['#1b1f3b', '#ff5d6c', '#ffc24b', '#3ddc97', '#22d3ee', '#6c7bff', '#b57bff']
+export const PALETTE = ['#1b1f3b', '#ff6b7a', '#ffcb5c', '#45e3a0', '#2fdcff', '#7b88ff', '#b98cff']
 export const SIZES = [4, 9, 16]
 
 /**

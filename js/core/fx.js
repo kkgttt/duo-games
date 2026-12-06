@@ -92,7 +92,7 @@ export const fx = {
   },
 
   /** 在屏幕坐标 (x, y) 处爆开一小簇粒子 */
-  burst(x, y, color = '#22d3ee', count = 14) {
+  burst(x, y, color = '#2fdcff', count = 14) {
     if (!ctx) return
     for (let i = 0; i < count; i++) {
       const angle = (Math.PI * 2 * i) / count + Math.random() * 0.4
