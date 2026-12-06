@@ -469,6 +469,20 @@
   text-align: center;
 }
 
+/* 皮肤选择：一排小标签 */
+.skin-bar {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.skin-bar .chip {
+  padding: 5px 10px;
+  font-size: 12px;
+}
+
 /* 强制横屏：手机竖着拿时盖住整个对局 */
 .rotate-hint {
   position: fixed;

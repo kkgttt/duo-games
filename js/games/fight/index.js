@@ -1,7 +1,9 @@
-import {createFight, setInput, step, snapshotOf, parseSnapshot, noteFor, EMPTY_INPUT, STEP} from './logic.js'
+import {createFight, setInput, setSkin, step, snapshotOf, parseSnapshot, noteFor, EMPTY_INPUT, STEP, STAGE} from './logic.js'
 import {createFightView} from './view.js'
-import {createHud, createCountdown, createLoop} from '../../core/gamekit.js'
+import {SKINS, DEFAULT_SKIN, isSkinId} from './skins.js'
+import {createHud, createCountdown, createLoop, fitBox} from '../../core/gamekit.js'
 import {el} from '../../core/ui.js'
+import {store} from '../../core/storage.js'
 
 const KEYMAP = {
   ArrowLeft: 'left',
@@ -35,6 +37,8 @@ export function mount(container, ctx) {
   const theirRole = myRole === 'host' ? 'guest' : 'host'
   const countdown = createCountdown(ctx, wrap)
   const view = createFightView(canvas)
+  // 舞台按可用高度定宽：不然画布会比舞台高，把下面的提示、皮肤栏和操作区盖住
+  const fit = fitBox(wrap.firstChild, {ratio: STAGE.h / STAGE.w})
 
   // 强制横屏：手机竖着拿时盖一层提示，并且不接受本地输入（模拟照常跑，不拖累对方）
   const touch = Boolean(window.matchMedia?.('(pointer: coarse)').matches) || 'ontouchstart' in window
@@ -51,11 +55,39 @@ export function mount(container, ctx) {
 
   const input = {...EMPTY_INPUT}
   let inputDirty = false
+  // 皮肤只是外观：自己选自己的，选好记在本地，下次进来还是它
+  let mySkin = isSkinId(store.get('fightSkin')) ? store.get('fightSkin') : DEFAULT_SKIN
 
   function setKey(name, down) {
     if (input[name] === down) return
     input[name] = down
     inputDirty = true
+  }
+
+  const skinButtons = SKINS.map((skin) =>
+    el(
+      'button',
+      {
+        class: 'chip',
+        type: 'button',
+        'aria-pressed': String(skin.id === mySkin),
+        onclick: () => pickSkin(skin.id)
+      },
+      skin.name
+    )
+  )
+  const skinBar = el('div', {class: 'skin-bar'}, el('span', {class: 'tiny muted'}, '皮肤'), ...skinButtons)
+
+  function pickSkin(id) {
+    if (!isSkinId(id) || id === mySkin) return
+    mySkin = id
+    store.set('fightSkin', id)
+    inputDirty = true
+    if (ctx.isHost) setSkin(fight, myRole, id)
+    for (const [index, skin] of SKINS.entries()) {
+      skinButtons[index].setAttribute('aria-pressed', String(skin.id === id))
+    }
+    ctx.audio.play('click')
   }
 
   const hold = (label, hint, name) => {
@@ -73,6 +105,7 @@ export function mount(container, ctx) {
     return button
   }
   container.append(
+    skinBar,
     el(
       'div',
       {class: 'fight-controls'},
@@ -166,6 +199,7 @@ export function mount(container, ctx) {
     countdown.update()
     const now = performance.now()
     if (ctx.isHost && !ended && ctx.live()) {
+      setSkin(fight, myRole, mySkin)
       acc += dt / 1000
       let guard = 0
       while (acc >= STEP && guard++ < 5 && !ended) {
@@ -178,8 +212,10 @@ export function mount(container, ctx) {
     if (!ctx.isHost && !ended && ctx.live() && (inputDirty || now - lastInputSent > 150)) {
       inputDirty = false
       lastInputSent = now
-      ctx.send('fightin', {...(blocked() ? EMPTY_INPUT : input)})
+      ctx.send('fightin', {...(blocked() ? EMPTY_INPUT : input), skin: mySkin})
     }
+    // 客人：自己刚换的皮肤先在本地生效，不等房主的快照回来
+    if (!ctx.isHost && latest) latest.skins[myRole] = mySkin
     view.draw(ctx.isHost ? fight : latest || fight, dt)
     updateHud()
     rotate.hidden = !blocked()
@@ -209,7 +245,9 @@ export function mount(container, ctx) {
         }
         if (parsed.winner && !ended) finish(parsed.winner, noteFor(parsed))
       } else if (name === 'fightin' && ctx.isHost) {
-        if (ctx.roleOf(from) === 'guest') setInput(fight, 'guest', data)
+        if (ctx.roleOf(from) !== 'guest') return
+        if (isSkinId(data?.skin)) setSkin(fight, 'guest', data.skin)
+        setInput(fight, 'guest', data)
       }
     },
 
@@ -217,6 +255,7 @@ export function mount(container, ctx) {
       loop.destroy()
       countdown.destroy()
       hud.destroy()
+      fit()
       clearTimeout(bannerTimer)
       window.removeEventListener('keydown', onKeyDown)
       window.removeEventListener('keyup', onKeyUp)

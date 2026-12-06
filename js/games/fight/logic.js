@@ -46,11 +46,19 @@ export function createFight() {
   return {
     t: 'fight',
     fighters: {host: makeFighter(30, 1), guest: makeFighter(70, -1)},
+    skins: {host: '', guest: ''}, // 各自选的皮肤 id（只是外观，不影响判定）
     time: ROUND_MS,
     winner: null,
     reason: '',
     tick: 0
   }
+}
+
+/** 记下某个人选的皮肤（不认识的 id 交给上层校验，这里只存字符串） */
+export function setSkin(fight, role, id) {
+  if (!fight?.skins || !fight.fighters?.[role]) return false
+  fight.skins[role] = typeof id === 'string' ? id : ''
+  return true
 }
 
 /** 记下某个人的输入（按键是否按住） */
@@ -239,6 +247,7 @@ export function snapshotOf(fight) {
     ms: Math.round(fight.time),
     o: fight.winner,
     r: fight.reason,
+    k: [fight.skins.host, fight.skins.guest],
     h: pack(fight.fighters.host),
     g: pack(fight.fighters.guest)
   }
@@ -265,6 +274,7 @@ export function parseSnapshot(data) {
   return {
     t: 'fight',
     fighters: {host: fighter(data.h), guest: fighter(data.g)},
+    skins: {host: String(data.k?.[0] || ''), guest: String(data.k?.[1] || '')},
     time: Number(data.ms) || 0,
     winner: data.o || null,
     reason: data.r || '',

@@ -1,7 +1,8 @@
-import {STAGE, FIGHTER, ATTACKS, attackDuration} from './logic.js'
+import {STAGE, FIGHTER} from './logic.js'
+import {SKINS, skinById} from './skins.js'
 import {fitCanvas} from '../../core/gamekit.js'
 
-// 房主披红斗篷、客人披蓝斗篷（便便 + 超人斗篷 + 眼睛微笑的通用形象，画面全部自己画）
+// 房主披红斗篷、客人披蓝斗篷（斗篷颜色由角色决定，所有皮肤共用）
 const CAPE = {
   host: ['#ff5a6a', '#ff9a6b'],
   guest: ['#3aa0ff', '#8f9bff']
@@ -94,7 +95,7 @@ function drawStage(ctx) {
   ground.addColorStop(0, '#6d7fb8')
   ground.addColorStop(1, '#46538a')
   ctx.fillStyle = ground
-  ctx.fillRect(0, floorY, w, floor - 0)
+  ctx.fillRect(0, floorY, w, floor)
   ctx.strokeStyle = 'rgba(255,255,255,.28)'
   ctx.lineWidth = 0.35
   ctx.beginPath()
@@ -107,11 +108,10 @@ function drawStage(ctx) {
   ctx.fillRect(0, floorY, w, 0.5)
 }
 
-/** 一个大便超人：三层便便身体 + 斗篷 + 眼睛微笑 + 按状态摆的手脚 */
-function drawHero(ctx, fighter, role, time, flash) {
+/** 一个角色：把舞台坐标摆好（平移、挨打 / 倒地时的旋转），身体交给皮肤去画 */
+function drawHero(ctx, fighter, role, time, flash, skinId) {
   const {w, h} = FIGHTER
   const dir = fighter.facing
-  const colors = CAPE[role]
   ctx.save()
   ctx.translate(fighter.x, STAGE.h - fighter.y)
 
@@ -123,120 +123,10 @@ function drawHero(ctx, fighter, role, time, flash) {
     ctx.rotate(-dir * 0.2)
   }
 
-  // 斗篷（在身后飘）
-  const wave = Math.sin(time / 180 + (role === 'host' ? 0 : 2)) * w * 0.08
-  const cape = ctx.createLinearGradient(0, -h * 0.7, 0, 0)
-  cape.addColorStop(0, colors[0])
-  cape.addColorStop(1, colors[1])
-  ctx.fillStyle = cape
-  ctx.beginPath()
-  ctx.moveTo(-dir * w * 0.1, -h * 0.66)
-  ctx.quadraticCurveTo(-dir * w * (0.95 + wave), -h * 0.5, -dir * w * (0.82 + wave), -h * 0.04)
-  ctx.quadraticCurveTo(-dir * w * 0.5, -h * 0.2, -dir * w * 0.08, -h * 0.16)
-  ctx.closePath()
-  ctx.fill()
-
-  // 身体：三层便便 + 顶上一个小尖
-  const body = ctx.createLinearGradient(0, -h, 0, 0)
-  body.addColorStop(0, '#d39a58')
-  body.addColorStop(1, '#8f5f2e')
-  ctx.fillStyle = body
-  const tiers = [
-    [h * 0.2, w * 0.5, h * 0.2],
-    [h * 0.46, w * 0.4, h * 0.18],
-    [h * 0.68, w * 0.28, h * 0.16]
-  ]
-  for (const [cy, rx, ry] of tiers) {
-    ctx.beginPath()
-    ctx.ellipse(0, -cy, rx, ry, 0, 0, Math.PI * 2)
-    ctx.fill()
-  }
-  ctx.beginPath()
-  ctx.moveTo(-w * 0.12, -h * 0.78)
-  ctx.quadraticCurveTo(0, -h * 1.02, w * 0.08, -h * 0.8)
-  ctx.closePath()
-  ctx.fill()
-  ctx.fillStyle = 'rgba(255,255,255,.24)'
-  ctx.beginPath()
-  ctx.ellipse(-w * 0.2, -h * 0.5, w * 0.1, h * 0.06, -0.5, 0, Math.PI * 2)
-  ctx.fill()
-
-  // 眼睛
-  const hurt = fighter.state === 'hit' || fighter.state === 'ko'
-  const eyeY = -h * 0.48
-  for (const side of [-1, 1]) {
-    const ex = dir * w * 0.1 + side * w * 0.16
-    ctx.fillStyle = '#ffffff'
-    ctx.beginPath()
-    ctx.arc(ex, eyeY, w * 0.14, 0, Math.PI * 2)
-    ctx.fill()
-    if (hurt) {
-      ctx.strokeStyle = '#3a2413'
-      ctx.lineWidth = w * 0.05
-      ctx.beginPath()
-      ctx.moveTo(ex - w * 0.07, eyeY - w * 0.07)
-      ctx.lineTo(ex + w * 0.07, eyeY + w * 0.07)
-      ctx.moveTo(ex + w * 0.07, eyeY - w * 0.07)
-      ctx.lineTo(ex - w * 0.07, eyeY + w * 0.07)
-      ctx.stroke()
-    } else {
-      ctx.fillStyle = '#2b1a0e'
-      ctx.beginPath()
-      ctx.arc(ex + dir * w * 0.04, eyeY, w * 0.065, 0, Math.PI * 2)
-      ctx.fill()
-    }
-  }
-
-  // 嘴：平时微笑，挨打时张嘴
-  ctx.strokeStyle = '#3a2413'
-  ctx.lineWidth = w * 0.055
-  ctx.lineCap = 'round'
-  ctx.beginPath()
-  if (hurt) ctx.arc(dir * w * 0.1, -h * 0.26, w * 0.09, 0, Math.PI * 2)
-  else ctx.arc(dir * w * 0.1, -h * 0.3, w * 0.15, 0.15 * Math.PI, 0.85 * Math.PI)
-  ctx.stroke()
-
-  // 手脚
-  const limb = '#7a4f25'
-  ctx.fillStyle = limb
-  ctx.strokeStyle = limb
-  ctx.lineWidth = w * 0.16
-  if (fighter.state === 'punch') {
-    const atk = ATTACKS.punch
-    const elapsed = attackDuration('punch') - fighter.t
-    const reach = elapsed < atk.startup ? 0.55 : elapsed <= atk.startup + atk.active ? 1.05 : 0.7
-    ctx.beginPath()
-    ctx.moveTo(dir * w * 0.25, -h * 0.36)
-    ctx.lineTo(dir * w * reach, -h * 0.38)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.arc(dir * w * (reach + 0.12), -h * 0.38, w * 0.19, 0, Math.PI * 2)
-    ctx.fill()
-  } else if (fighter.state === 'kick') {
-    const atk = ATTACKS.kick
-    const elapsed = attackDuration('kick') - fighter.t
-    const reach = elapsed < atk.startup ? 0.6 : elapsed <= atk.startup + atk.active ? 1.2 : 0.8
-    ctx.beginPath()
-    ctx.moveTo(dir * w * 0.15, -h * 0.08)
-    ctx.lineTo(dir * w * reach, -h * 0.12)
-    ctx.stroke()
-    ctx.beginPath()
-    ctx.ellipse(dir * w * (reach + 0.14), -h * 0.13, w * 0.22, w * 0.13, 0, 0, Math.PI * 2)
-    ctx.fill()
-  } else {
-    const step = fighter.state === 'walk' ? Math.sin(time / 70) * w * 0.14 : 0
-    const tuck = fighter.state === 'jump' ? h * 0.08 : 0
-    for (const side of [-1, 1]) {
-      ctx.beginPath()
-      ctx.ellipse(side * w * 0.24 + side * step, -tuck, w * 0.18, w * 0.1, 0, 0, Math.PI * 2)
-      ctx.fill()
-    }
-    for (const side of [-1, 1]) {
-      ctx.beginPath()
-      ctx.arc(side * w * 0.48, -h * 0.34, w * 0.12, 0, Math.PI * 2)
-      ctx.fill()
-    }
-  }
+  const skin = skinById(skinId)
+  const options = {time, cape: CAPE[role], role}
+  // 皮肤没画出来（比如图片还没加载好）就退回默认皮肤
+  if (skin.draw(ctx, fighter, options) === false) SKINS[0].draw(ctx, fighter, options)
 
   // 挨打瞬间闪白
   if (flash > 0) {
@@ -306,7 +196,7 @@ function drawBars(ctx, fight) {
   ctx.restore()
 }
 
-/** 大便超人绘制：卫生间舞台 + 两个大便超人 + 血条 */
+/** 大便超人绘制：卫生间舞台 + 两个角色（按各自选的皮肤）+ 血条 */
 export function createFightView(canvas) {
   const seen = {
     host: {state: '', flash: 0, name: '', nameT: 0},
@@ -362,7 +252,7 @@ export function createFightView(canvas) {
     })
     for (const role of order) {
       const fighter = fight.fighters[role]
-      drawHero(ctx, fighter, role, time, seen[role].flash)
+      drawHero(ctx, fighter, role, time, seen[role].flash, fight.skins?.[role])
       if (seen[role].nameT > 0 && seen[role].name) {
         drawMoveName(ctx, fighter, seen[role].name, seen[role].nameT)
       }
