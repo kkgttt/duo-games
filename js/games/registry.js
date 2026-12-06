@@ -6,6 +6,7 @@ export const GAMES = {
     desc: '黑白轮流落子，先连成五子者胜',
     tag: '回合制',
     matchTarget: 2,
+    hasBot: true, // 有人机（js/games/gomoku/bot.js）
     load: () => import('./gomoku/index.js')
   },
   airhockey: {
@@ -14,6 +15,7 @@ export const GAMES = {
     desc: '实时对抗，把球打进对方球门，先得 7 分获胜',
     tag: '实时',
     matchTarget: 2,
+    hasBot: true, // 有人机（js/games/airhockey/bot.js）
     load: () => import('./airhockey/index.js')
   },
   drawguess: {

@@ -1,5 +1,6 @@
 import {createState, applyMove, canUndo, applyUndo, stoneOf, SIZE, EMPTY, BLACK} from './logic.js'
 import {createBoardView} from './view.js'
+import {createGomokuBot} from './bot.js'
 import {createHud, createCountdown, createLoop, burstAt, fitBox} from '../../core/gamekit.js'
 import {el, toast} from '../../core/ui.js'
 
@@ -19,6 +20,9 @@ export function mount(container, ctx) {
   const view = createBoardView(canvas)
   // 棋盘按舞台实际宽高取小的一边，矮屏（横屏手机、桌面窗口）下不压住比分条
   const fit = fitBox(board, {ratio: 1})
+  // 房间里有人机时：它占客人座位，轮到自己会想一下再落子
+  const bot = ctx.bot ? createGomokuBot({ctx, level: ctx.bot.level}) : null
+  ctx.setBot?.(bot)
   const countdown = createCountdown(ctx, wrap)
   let state = null
   let finished = false
@@ -132,6 +136,7 @@ export function mount(container, ctx) {
 
   const loop = createLoop(() => {
     countdown.update()
+    bot?.update()
     if (view.isAnimating()) view.draw()
   })
   loop.start()
@@ -192,6 +197,8 @@ export function mount(container, ctx) {
       countdown.destroy()
       hud.destroy()
       fit()
+      bot?.destroy()
+      ctx.setBot?.(null)
       canvas.removeEventListener('pointerdown', onPointerDown)
       canvas.removeEventListener('pointermove', onPointerMove)
       canvas.removeEventListener('pointerleave', onPointerLeave)
