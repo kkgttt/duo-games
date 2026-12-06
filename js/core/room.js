@@ -703,6 +703,9 @@ export class Session {
     if (!this.canStart()) return false
     const st = this.state
     const mod = await this.loadGame(st.game)
+    // 上一局的对局模块可能还挂着（结算、准备阶段都没拆）：先拆掉，
+    // 免得它收到新一局的状态（换游戏时字段对不上会直接报错）
+    this.unmountGame()
     const startedAt = Date.now() + COUNTDOWN_MS
     await this.net.gameState.set(null)
     await this.net.roomState.set((p) => ({

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-双人小游戏合集（duo-games）：纯静态站 + WebRTC 点对点的双人对战（五子棋 / 桌面冰球 / 你画我猜 / 方块对战）。无后端、无 npm 依赖、无构建框架；建房 → 发链接 → 对方准备 → 房主开始 → 结算 → 再来一局。带人机（房主本机的虚拟客人，可以单人练习），带先后手的游戏在准备阶段可以交换先后手。
+双人小游戏合集（duo-games）：纯静态站 + WebRTC 点对点的双人对战（五子棋 / 桌面冰球 / 你画我猜 / 方块对战 / 贪吃蛇对战 / 记忆翻牌 / 反应力抢答）。无后端、无 npm 依赖、无构建框架；建房 → 发链接 → 对方准备 → 房主开始 → 结算 → 再来一局。带人机（房主本机的虚拟客人，可以单人练习），带先后手的游戏在准备阶段可以交换先后手。
 
 ## Setup commands
 
@@ -59,6 +59,9 @@
 | 桌面冰球 | `js/games/airhockey/*` + `tests/airhockey.test.mjs` | 房主权威模拟 |
 | 你画我猜 | `js/games/drawguess/*` + `tests/drawguess.test.mjs` | 答案只发给需要的一方 |
 | 方块对战 | `js/games/blockbattle/*` + `tests/blockbattle.test.mjs` | 实时对战 + 垃圾行 |
+| 贪吃蛇对战 | `js/games/snake/*` + `tests/snake.test.mjs` | 房主权威模拟；客人发方向（`snakein`），房主广播地图（`snakestate`） |
+| 记忆翻牌 | `js/games/memory/*` + `tests/memory.test.mjs` | 回合制、有先后手；牌面在权威状态里，客人发 `flip` |
+| 反应力抢答 | `js/games/react/*` + `tests/react.test.mjs` | 按房主时钟亮灯；客人发 `buzz`，房主判定先后 |
 | 样式 | `css/*.css` | `games.css` 分段，各游戏只改自己那段 |
 | 第三方 | `vendor/**` | 不要动 |
 | 工具与部署辅助 | `tools/` `server/turn-worker.js` `package.json` | |
@@ -69,13 +72,14 @@
 
 - 纯 ES 模块，无框架、无 TypeScript；2 空格缩进、单引号、句尾不加分号（跟随现有文件）。
 - 逻辑与绘制分离：`logic.js` 不碰 DOM、`view.js` 只画、`index.js` 负责挂载和收发动作。
+- 对局模块的 `onState(next)` 先确认状态是自己的（`next.t === '<游戏 id>'`）再处理：换游戏时上一局的模块可能还没拆，会收到新游戏的状态。
 - 人机：`bot.js` = 纯逻辑（选点 / 选目标，可单测）+ 薄外壳（`update` / `onAction` / `destroy`），通过 `ctx.setBot` 登记、动作走 `ctx.botSend`（和真实对端同一个入口）。
 - 先后手：有先后手的游戏在 `createInitial(ctx)` 里读 `ctx.room().first`，并在 `registry.js` 标 `hasFirstMover: true`。
 - 注释和用户可见文案用中文。
 
 ## Testing instructions
 
-- `node --test "tests/*.test.mjs"`（`node:test`，当前 74 项全过）。
+- `node --test "tests/*.test.mjs"`（`node:test`，当前 119 项全过）。
 - 新增或修改规则必须补单测；提交前全部测试通过。
 - 本机双端验证：同一浏览器开两个标签时，第二个标签的链接要加 `&identity=none`，否则会被当成房主。
 

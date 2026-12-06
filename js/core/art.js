@@ -174,5 +174,50 @@ export const ART = {
     `<linearGradient id="bgSnake" x1="0" y1="0" x2="1" y2="1">
       <stop offset="0" stop-color="#123a5e"/><stop offset="1" stop-color="#2b1d66"/>
     </linearGradient>`
+  ),
+
+  memory: svg(
+    `
+    <rect width="320" height="200" fill="url(#bgMemory)"/>
+    <circle cx="58" cy="168" r="88" fill="url(#glow)"/>
+    <g>
+      ${[
+        [62, 34, 'back'], [118, 34, 'back'], [174, 34, 'open'], [230, 34, 'back'],
+        [62, 86, 'open'], [118, 86, 'back'], [174, 86, 'open'], [230, 86, 'back'],
+        [62, 138, 'back'], [118, 138, 'back'], [174, 138, 'back'], [230, 138, 'back']
+      ]
+        .map(([x, y, kind]) =>
+          kind === 'open'
+            ? `<g><rect x="${x}" y="${y}" width="46" height="42" rx="12" fill="#f7f8fc"/><circle cx="${x + 23}" cy="${y + 21}" r="10" fill="url(#g2)"/></g>`
+            : `<g><rect x="${x}" y="${y}" width="46" height="42" rx="12" fill="url(#g1)"/><rect x="${x + 5}" y="${y + 4}" width="36" height="14" rx="7" fill="url(#sheen)" opacity=".45"/></g>`
+        )
+        .join('')}
+    </g>
+    <path d="M84 128 L148 128" stroke="#45e3a0" stroke-width="5" stroke-linecap="round" opacity=".9"/>
+    <path d="M197 46 L197 106" stroke="#45e3a0" stroke-width="5" stroke-linecap="round" opacity=".9"/>
+    ${sparkle(286, 30, 8, '#ffcb5c')}
+    ${sparkle(34, 44, 6, '#2fdcff', 0.8)}
+  `,
+    `<linearGradient id="bgMemory" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3a2270"/><stop offset="1" stop-color="#12305c"/>
+    </linearGradient>`
+  ),
+
+  react: svg(
+    `
+    <rect width="320" height="200" fill="url(#bgReact)"/>
+    <circle cx="160" cy="100" r="96" fill="url(#glow)"/>
+    <circle cx="160" cy="100" r="62" fill="url(#g3)"/>
+    <ellipse cx="160" cy="76" rx="34" ry="16" fill="url(#sheen)" opacity=".5"/>
+    <path d="M170 62 L144 104 L160 104 L150 140 L182 92 L164 92 Z" fill="#05261a"/>
+    <circle cx="60" cy="150" r="20" fill="url(#g1)"/>
+    <circle cx="260" cy="50" r="20" fill="url(#g2)"/>
+    <path d="M84 140 L112 122 M236 60 L208 78" stroke="rgba(255,255,255,.4)" stroke-width="6" stroke-linecap="round"/>
+    ${sparkle(282, 148, 8, '#45e3a0')}
+    ${sparkle(40, 46, 7, '#ffcb5c', 0.85)}
+  `,
+    `<linearGradient id="bgReact" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#123a5e"/><stop offset="1" stop-color="#2b1d66"/>
+    </linearGradient>`
   )
 }
