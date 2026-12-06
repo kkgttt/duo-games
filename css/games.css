@@ -1,0 +1,766 @@
+/* 对局界面 */
+.game {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  flex: 1;
+  min-height: 0;
+  padding: 10px 12px calc(12px + var(--safe-b));
+  /* 屏幕很矮时也保证底部按钮够得着 */
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  animation: rise var(--dur) var(--ease-out) both;
+}
+
+.hud {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  min-height: 52px;
+}
+
+.hud__side {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+  flex: 1;
+}
+
+.hud__side--right {
+  justify-content: flex-end;
+  text-align: right;
+}
+
+.hud__name {
+  font-size: 13px;
+  font-weight: 600;
+  max-width: 8em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.hud__score {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: 22px;
+  font-weight: 800;
+  min-width: 1.2em;
+  text-align: center;
+}
+
+.hud__mid {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 0 6px;
+  flex: none;
+}
+
+.hud__label {
+  font-size: 11px;
+  color: var(--text-mute);
+  letter-spacing: 0.06em;
+}
+
+.hud__timer {
+  font-family: var(--font-num);
+  font-variant-numeric: tabular-nums;
+  font-size: 16px;
+  font-weight: 700;
+}
+
+.turn-pill {
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
+  font-size: 12px;
+  font-weight: 700;
+  background: var(--surface-2);
+  color: var(--text-dim);
+  transition: background var(--dur), color var(--dur);
+}
+
+.turn-pill--mine {
+  background: var(--grad-brand);
+  color: #06122a;
+}
+
+.stage {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.stage canvas {
+  display: block;
+  max-width: 100%;
+  max-height: 100%;
+  border-radius: var(--radius);
+  touch-action: none;
+  box-shadow: var(--shadow);
+}
+
+.stage--board canvas {
+  background: transparent;
+}
+
+.overlay {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  pointer-events: none;
+  text-align: center;
+}
+
+.countdown {
+  font-family: var(--font-num);
+  font-size: 76px;
+  font-weight: 800;
+  line-height: 1;
+  text-shadow: 0 8px 30px rgba(0, 0, 0, 0.6);
+  animation: pop 320ms var(--ease-spring) both;
+}
+
+.countdown__label {
+  font-size: 14px;
+  color: var(--text-dim);
+}
+
+.banner {
+  position: absolute;
+  left: 50%;
+  top: 18%;
+  transform: translateX(-50%);
+  padding: 10px 20px;
+  border-radius: var(--radius-pill);
+  background: rgba(10, 15, 31, 0.85);
+  border: 1px solid var(--line-strong);
+  font-size: 18px;
+  font-weight: 800;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+  pointer-events: none;
+  animation: pop 260ms var(--ease-spring) both;
+}
+
+.banner--good {
+  border-color: rgba(61, 220, 151, 0.6);
+  color: var(--green);
+}
+
+.banner--bad {
+  border-color: rgba(255, 93, 108, 0.6);
+  color: var(--red);
+}
+
+/* 底部操作区 */
+.controls {
+  display: flex;
+  gap: 8px;
+  justify-content: center;
+  flex-wrap: wrap;
+}
+
+.pad-btn {
+  flex: 1;
+  min-width: 62px;
+  max-width: 96px;
+  min-height: 56px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface-2);
+  font-size: 15px;
+  font-weight: 700;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 2px;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform var(--dur-fast) var(--ease-out), background var(--dur-fast);
+}
+
+.pad-btn:active {
+  transform: scale(0.94);
+  background: var(--surface-3);
+}
+
+.pad-btn small {
+  font-size: 10px;
+  font-weight: 500;
+  color: var(--text-mute);
+}
+
+.pad-btn--wide {
+  max-width: 140px;
+}
+
+/* 五子棋 */
+/* 五子棋：宽度定尺寸，高度用 padding-top 百分比撑出正方形（不依赖 aspect-ratio） */
+.gomoku-wrap {
+  position: relative;
+  width: min(100%, 68vh);
+}
+
+.gomoku-wrap::before {
+  content: '';
+  display: block;
+  padding-top: 100%;
+}
+
+.gomoku-wrap canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 冰球：按宽度定尺寸，高度由 padding-top 推导，避免百分比高度在父级高度不定时失效 */
+.hockey-wrap {
+  position: relative;
+  width: min(100%, calc(74vh * 100 / 170));
+}
+
+.hockey-wrap::before {
+  content: '';
+  display: block;
+  padding-top: 170%;
+}
+
+.hockey-wrap canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 你画我猜 */
+.draw-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  flex: 1;
+  min-height: 0;
+}
+
+.draw-canvas-box {
+  position: relative;
+  flex: 1;
+  min-height: 220px;
+  border-radius: var(--radius);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: #f7f8fc;
+  box-shadow: var(--shadow);
+}
+
+.draw-canvas-box canvas {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  border-radius: 0;
+  box-shadow: none;
+  touch-action: none;
+}
+
+.palette {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.swatch {
+  width: 30px;
+  height: 30px;
+  border-radius: 50%;
+  border: 2px solid rgba(255, 255, 255, 0.25);
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-spring), border-color var(--dur-fast);
+}
+
+.swatch[aria-pressed='true'] {
+  transform: scale(1.18);
+  border-color: #fff;
+  box-shadow: 0 0 0 3px rgba(255, 255, 255, 0.15);
+}
+
+.size-dot {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 34px;
+  height: 34px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+}
+
+.size-dot[aria-pressed='true'] {
+  border-color: var(--brand-2);
+  background: rgba(34, 211, 238, 0.14);
+}
+
+.size-dot i {
+  display: block;
+  border-radius: 50%;
+  background: var(--text);
+}
+
+.word-box {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border-radius: var(--radius);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: 0.08em;
+}
+
+.word-box small {
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0;
+  color: var(--text-mute);
+}
+
+.guess-bar {
+  display: flex;
+  gap: 8px;
+}
+
+.guess-log {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  max-height: 74px;
+  overflow-y: auto;
+  font-size: 13px;
+  color: var(--text-dim);
+}
+
+.guess-log div {
+  padding: 4px 10px;
+  border-radius: var(--radius-pill);
+  background: var(--surface);
+  width: fit-content;
+  max-width: 100%;
+  word-break: break-all;
+}
+
+.guess-log div.is-right {
+  background: rgba(61, 220, 151, 0.16);
+  color: var(--green);
+}
+
+/* 方块对战 */
+.blocks {
+  display: flex;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 12px;
+  flex: 1;
+  min-height: 0;
+}
+
+.blocks__main {
+  position: relative;
+  width: min(100%, 33vh);
+}
+
+.blocks__main::before {
+  content: '';
+  display: block;
+  padding-top: 200%;
+}
+
+.blocks__main canvas,
+.blocks__side canvas {
+  width: 100%;
+  height: 100%;
+}
+
+.blocks__main canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.blocks__side {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  width: 96px;
+  flex: none;
+}
+
+.mini-board {
+  position: relative;
+  width: 100%;
+  border-radius: var(--radius-sm);
+  overflow: hidden;
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.35);
+}
+
+.mini-board::before {
+  content: '';
+  display: block;
+  padding-top: 200%;
+}
+
+.mini-board canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.mini-box {
+  padding: 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 11px;
+  color: var(--text-mute);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.mini-box b {
+  font-family: var(--font-num);
+  font-size: 18px;
+  color: var(--text);
+}
+
+.next-piece {
+  position: relative;
+  width: 100%;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.next-piece::before {
+  content: '';
+  display: block;
+  padding-top: 100%;
+}
+
+.next-piece canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+@media (max-height: 640px) {
+  .hud {
+    min-height: 44px;
+    padding: 6px 10px;
+  }
+
+  .hud__score {
+    font-size: 18px;
+  }
+
+  .pad-btn {
+    min-height: 48px;
+  }
+}
+
+/* 小屏手机：压缩信息条、侧栏和按钮，保证棋盘与操作区都在屏幕内 */@media (max-width: 400px) {
+  .game {
+    gap: 8px;
+    padding: 8px 8px calc(8px + var(--safe-b));
+  }
+
+  .hud {
+    gap: 6px;
+    padding: 6px 8px;
+  }
+
+  .hud__name {
+    max-width: 5.5em;
+    font-size: 12px;
+  }
+
+  .hud__score {
+    font-size: 18px;
+  }
+
+  .blocks {
+    gap: 8px;
+  }
+
+  .blocks__side {
+    width: 76px;
+    gap: 8px;
+  }
+
+  .blocks__main {
+    width: min(100%, 30vh);
+  }
+
+  .pad-btn {
+    min-width: 52px;
+    min-height: 50px;
+    font-size: 14px;
+  }
+
+  .palette {
+    gap: 6px;
+  }
+
+  .swatch {
+    width: 26px;
+    height: 26px;
+  }
+
+  .word-box {
+    font-size: 16px;
+    padding: 6px 10px;
+  }
+}
+
+/* ---------------- 对局内聊天：悬浮按钮 + 面板 ---------------- */
+.chat {
+  position: fixed;
+  top: calc(var(--safe-t) + 96px);
+  right: 12px;
+  z-index: 40;
+}
+
+.chat__fab {
+  position: relative;
+  width: 42px;
+  height: 42px;
+  border-radius: 50%;
+  border: 1px solid var(--line-strong);
+  background: rgba(20, 26, 52, 0.88);
+  font-size: 19px;
+  cursor: pointer;
+  box-shadow: var(--shadow-sm);
+  opacity: 0.9;
+  transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast);
+}
+
+.chat__fab:active {
+  transform: scale(0.92);
+}
+
+.chat__badge {
+  position: absolute;
+  top: -4px;
+  right: -4px;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--red);
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.chat__panel {
+  position: absolute;
+  top: 50px;
+  right: 0;
+  width: min(92vw, 340px);
+  max-height: min(72vh, 480px);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 12px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line-strong);
+  background: #141b38;
+  box-shadow: var(--shadow);
+  overflow-y: auto;
+  animation: pop var(--dur) var(--ease-spring) both;
+}
+
+.chat__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.chat__title {
+  font-size: 14px;
+  font-weight: 700;
+}
+
+.chat__log {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-height: 140px;
+  overflow-y: auto;
+}
+
+.chat__row {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.chat__row--mine {
+  flex-direction: row-reverse;
+}
+
+.chat__avatar {
+  flex: none;
+  font-size: 16px;
+}
+
+.chat__text {
+  max-width: 78%;
+  padding: 5px 10px;
+  border-radius: 12px;
+  background: var(--surface-2);
+  word-break: break-word;
+}
+
+.chat__row--mine .chat__text {
+  background: rgba(108, 123, 255, 0.35);
+}
+
+.chat__text--emote {
+  background: transparent;
+  font-size: 15px;
+}
+
+.chat__phrases {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.chat__group-title {
+  margin-bottom: 4px;
+  font-size: 11px;
+  color: var(--text-mute);
+}
+
+.chat__chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chat__chips .chip {
+  padding: 6px 10px;
+  font-size: 12px;
+}
+
+.chat__emotes {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.chat__emote {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 2px;
+  padding: 6px 4px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  cursor: pointer;
+  transition: transform var(--dur-fast) var(--ease-out);
+}
+
+.chat__emote:active {
+  transform: scale(0.94);
+}
+
+.chat__emote-emoji {
+  font-size: 20px;
+}
+
+.chat__emote-label {
+  font-size: 11px;
+  color: var(--text-dim);
+}
+
+.chat__bar {
+  display: flex;
+  gap: 8px;
+}
+
+.chat__input {
+  min-height: 38px;
+  font-size: 14px;
+}
+
+.chat__bubble {
+  position: fixed;
+  left: 50%;
+  top: 88px;
+  transform: translateX(-50%);
+  max-width: 80vw;
+  padding: 8px 14px;
+  border-radius: var(--radius-pill);
+  background: rgba(20, 26, 52, 0.95);
+  border: 1px solid var(--line-strong);
+  font-size: 14px;
+  z-index: 45;
+  pointer-events: none;
+  animation: pop 240ms var(--ease-spring) both;
+}
+
+.chat__emote-bubble {
+  position: fixed;
+  left: 50%;
+  top: 36%;
+  transform: translate(-50%, -50%);
+  padding: 14px 22px;
+  border-radius: var(--radius-lg);
+  background: rgba(20, 26, 52, 0.92);
+  border: 1px solid var(--line-strong);
+  font-size: 26px;
+  font-weight: 700;
+  z-index: 46;
+  pointer-events: none;
+  animation: pop 260ms var(--ease-spring) both;
+}

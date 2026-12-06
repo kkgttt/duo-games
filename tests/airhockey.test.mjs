@@ -1,0 +1,107 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {
+  TABLE,
+  WIN_SCORE,
+  createSim,
+  step,
+  setPaddle,
+  clampPaddle,
+  snapshotOf
+} from '../js/games/airhockey/logic.js'
+
+function runningSim() {
+  const sim = createSim()
+  sim.pause = 0
+  sim.puck = {x: TABLE.w / 2, y: TABLE.h / 2, vx: 0, vy: 0}
+  return sim
+}
+
+test('球碰到左右边墙会反弹', () => {
+  const sim = runningSim()
+  sim.puck = {x: TABLE.puckR + 0.5, y: 80, vx: -60, vy: 0}
+  const events = step(sim)
+  assert.ok(events.includes('wall'))
+  assert.ok(sim.puck.vx > 0, 'vx 应该反向')
+  assert.ok(sim.puck.x >= TABLE.puckR)
+})
+
+test('球从上/下边墙（非球门处）反弹', () => {
+  const sim = runningSim()
+  sim.puck = {x: 10, y: TABLE.puckR + 0.5, vx: 0, vy: -60}
+  step(sim)
+  assert.ok(sim.puck.vy > 0)
+
+  const down = runningSim()
+  down.puck = {x: 10, y: TABLE.h - TABLE.puckR - 0.5, vx: 0, vy: 60}
+  step(down)
+  assert.ok(down.puck.vy < 0)
+})
+
+test('进球判定：进上方球门算房主得分，进下方算客人得分', () => {
+  const top = runningSim()
+  top.puck = {x: TABLE.w / 2, y: TABLE.puckR + 0.2, vx: 0, vy: -80}
+  const events = step(top)
+  assert.ok(events.includes('goal:host'))
+  assert.equal(top.score.host, 1)
+  assert.equal(top.score.guest, 0)
+  assert.ok(top.pause > 0, '进球后应暂停并重置球')
+
+  const bottom = runningSim()
+  bottom.puck = {x: TABLE.w / 2, y: TABLE.h - TABLE.puckR - 0.2, vx: 0, vy: 80}
+  assert.ok(step(bottom).includes('goal:guest'))
+  assert.equal(bottom.score.guest, 1)
+})
+
+test('球门外的上下边不会算进球', () => {
+  const sim = runningSim()
+  sim.puck = {x: TABLE.w / 2 + TABLE.goalW, y: TABLE.puckR + 0.2, vx: 0, vy: -80}
+  const events = step(sim)
+  assert.ok(!events.some((e) => e.startsWith('goal:')))
+  assert.equal(sim.score.host, 0)
+})
+
+test('球拍碰撞会把球弹开并限制最大速度', () => {
+  const sim = runningSim()
+  sim.paddles.host = {x: 50, y: 120, vx: 0, vy: 0}
+  sim.puck = {x: 50, y: 120 - TABLE.paddleR - TABLE.puckR + 0.5, vx: 0, vy: 140}
+  const events = step(sim)
+  assert.ok(events.includes('hit'))
+  assert.ok(sim.puck.vy < 0, '球应该被弹回上方')
+  assert.ok(Math.hypot(sim.puck.vx, sim.puck.vy) <= TABLE.maxSpeed + 1e-6)
+})
+
+test('球拍被限制在自己半场', () => {
+  const host = clampPaddle('host', 200, 10)
+  assert.ok(host.x <= TABLE.w - TABLE.paddleR)
+  assert.ok(host.y >= TABLE.h / 2 + TABLE.paddleR)
+
+  const guest = clampPaddle('guest', -50, 160)
+  assert.ok(guest.x >= TABLE.paddleR)
+  assert.ok(guest.y <= TABLE.h / 2 - TABLE.paddleR)
+})
+
+test('相同输入得到相同结果（确定性）', () => {
+  const run = () => {
+    const sim = runningSim()
+    sim.puck = {x: 50, y: 85, vx: 40, vy: -60}
+    for (let i = 0; i < 240; i++) {
+      setPaddle(sim, 'host', 50 + Math.sin(i / 10) * 20, 140)
+      setPaddle(sim, 'guest', 50 - Math.sin(i / 10) * 20, 30)
+      step(sim)
+    }
+    return snapshotOf(sim)
+  }
+  assert.deepEqual(run(), run())
+})
+
+test('暂停期间球不动', () => {
+  const sim = createSim()
+  const before = {...sim.puck}
+  step(sim)
+  assert.deepEqual(sim.puck, before)
+})
+
+test('先得 7 分获胜的常量', () => {
+  assert.equal(WIN_SCORE, 7)
+})

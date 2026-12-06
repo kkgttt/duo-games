@@ -1,0 +1,116 @@
+:root {
+  /* 基础色板：深色 + 双主色 */
+  --bg: #0a0f1f;
+  --bg-2: #101733;
+  --bg-3: #182148;
+  --surface: rgba(255, 255, 255, 0.06);
+  --surface-2: rgba(255, 255, 255, 0.1);
+  --surface-3: rgba(255, 255, 255, 0.16);
+  --line: rgba(255, 255, 255, 0.12);
+  --line-strong: rgba(255, 255, 255, 0.22);
+
+  --text: #eef2ff;
+  --text-dim: #a9b4d6;
+  --text-mute: #7480a8;
+
+  --brand: #6c7bff;
+  --brand-2: #22d3ee;
+  --pink: #ff6ea8;
+  --amber: #ffc24b;
+  --green: #3ddc97;
+  --red: #ff5d6c;
+
+  --grad-brand: linear-gradient(135deg, #6c7bff 0%, #22d3ee 100%);
+  --grad-warm: linear-gradient(135deg, #ff6ea8 0%, #ffc24b 100%);
+  --grad-page: radial-gradient(120% 90% at 10% 0%, #1b2456 0%, rgba(10, 15, 31, 0) 60%),
+    radial-gradient(100% 80% at 100% 0%, #0f3b5c 0%, rgba(10, 15, 31, 0) 55%),
+    linear-gradient(180deg, #0a0f1f 0%, #0b1124 100%);
+
+  /* 形状与阴影 */
+  --radius-xs: 8px;
+  --radius-sm: 12px;
+  --radius: 18px;
+  --radius-lg: 24px;
+  --radius-pill: 999px;
+  --shadow-sm: 0 4px 14px rgba(0, 0, 0, 0.28);
+  --shadow: 0 12px 34px rgba(0, 0, 0, 0.38);
+  --shadow-glow: 0 10px 34px rgba(108, 123, 255, 0.35);
+
+  /* 间距 */
+  --gap-1: 6px;
+  --gap-2: 10px;
+  --gap-3: 16px;
+  --gap-4: 22px;
+  --gap-5: 32px;
+
+  /* 字体 */
+  --font: -apple-system, BlinkMacSystemFont, "PingFang SC", "HarmonyOS Sans SC",
+    "Microsoft YaHei", "Noto Sans SC", "Segoe UI", system-ui, sans-serif;
+  --font-num: ui-rounded, "SF Pro Rounded", var(--font);
+
+  /* 安全区 */
+  --safe-t: env(safe-area-inset-top, 0px);
+  --safe-b: env(safe-area-inset-bottom, 0px);
+  --safe-l: env(safe-area-inset-left, 0px);
+  --safe-r: env(safe-area-inset-right, 0px);
+
+  /* 动效 */
+  --ease-out: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --ease-spring: cubic-bezier(0.3, 1.4, 0.4, 1);
+  --dur-fast: 140ms;
+  --dur: 240ms;
+  --dur-slow: 420ms;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  height: 100%;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 16px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+}
+
+body {
+  background: var(--grad-page) fixed;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+input,
+textarea {
+  user-select: text;
+  -webkit-user-select: text;
+  font-family: inherit;
+}
+
+button {
+  font-family: inherit;
+  color: inherit;
+}
+
+h1,
+h2,
+h3,
+p {
+  margin: 0;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+::selection {
+  background: rgba(108, 123, 255, 0.4);
+}

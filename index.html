@@ -1,0 +1,243 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
+<meta name="theme-color" content="#0a0f1f">
+<meta name="description" content="双人小游戏合集：创建房间，把链接发给朋友，准备好就开始。">
+<title>双人对战合集</title>
+<link rel="stylesheet" href="./css/tokens.css">
+<link rel="stylesheet" href="./css/layout.css">
+<link rel="stylesheet" href="./css/components.css">
+<link rel="stylesheet" href="./css/games.css">
+<script>
+/*
+ * 兼容垫片 + 启动守卫（经典脚本，必须在 app.js 之前执行）。
+ * 微信内置浏览器（安卓 X5 内核约 Chrome/86）等旧环境缺少这些 API：
+ *   Promise.withResolvers(119+) / crypto.randomUUID(92+) / Object.hasOwn(93+)
+ *   Array.prototype.toSorted(110+) / String.prototype.replaceAll(85+) / Array.prototype.at(92+)
+ * 缺了它们联机库会在运行时抛错，页面表现为白屏或卡住。
+ */
+(function () {
+  var diag = (window.__duoDiag = {errors: [], missing: []})
+
+  window.addEventListener('error', function (event) {
+    diag.errors.push(String((event && (event.message || event.error)) || 'script error'))
+    // 应用脚本出错：马上给出降级页，不用干等 12 秒
+    if (!window.__duoBooted && typeof window.__duoBootGuard === 'function') {
+      setTimeout(window.__duoBootGuard, 300)
+    }
+  })
+  window.addEventListener('unhandledrejection', function (event) {
+    var reason = event && event.reason
+    diag.errors.push('promise: ' + String((reason && reason.message) || reason))
+  })
+
+  if (typeof Promise.withResolvers !== 'function') {
+    Promise.withResolvers = function () {
+      var resolve
+      var reject
+      var promise = new Promise(function (res, rej) {
+        resolve = res
+        reject = rej
+      })
+      return {promise: promise, resolve: resolve, reject: reject}
+    }
+  }
+
+  if (typeof Object.hasOwn !== 'function') {
+    Object.defineProperty(Object, 'hasOwn', {
+      value: function (obj, key) {
+        return Object.prototype.hasOwnProperty.call(obj, key)
+      },
+      configurable: true,
+      writable: true
+    })
+  }
+
+  if (!Array.prototype.toSorted) {
+    Array.prototype.toSorted = function (compare) {
+      return Array.prototype.slice.call(this).sort(compare)
+    }
+  }
+
+  if (!Array.prototype.at) {
+    Array.prototype.at = function (index) {
+      var i = Math.trunc(index) || 0
+      if (i < 0) i += this.length
+      return i < 0 || i >= this.length ? undefined : this[i]
+    }
+  }
+
+  if (!String.prototype.replaceAll) {
+    String.prototype.replaceAll = function (search, replacement) {
+      if (search instanceof RegExp) throw new TypeError('replaceAll 不支持正则')
+      return String(this).split(String(search)).join(String(replacement))
+    }
+  }
+
+  if (window.crypto && typeof window.crypto.randomUUID !== 'function') {
+    window.crypto.randomUUID = function () {
+      var bytes = window.crypto.getRandomValues(new Uint8Array(16))
+      bytes[6] = (bytes[6] & 0x0f) | 0x40
+      bytes[8] = (bytes[8] & 0x3f) | 0x80
+      var hex = []
+      for (var i = 0; i < 16; i++) hex.push((bytes[i] + 0x100).toString(16).slice(1))
+      return (
+        hex.slice(0, 4).join('') + '-' + hex.slice(4, 6).join('') + '-' + hex.slice(6, 8).join('') + '-' +
+        hex.slice(8, 10).join('') + '-' + hex.slice(10).join('')
+      )
+    }
+  }
+
+  // 应用高度用 innerHeight：旧内核不支持 dvh，微信底部栏也会让 100vh 偏大
+  function setAppHeight() {
+    document.documentElement.style.setProperty('--app-h', window.innerHeight + 'px')
+  }
+  setAppHeight()
+  window.addEventListener('resize', setAppHeight)
+  window.addEventListener('orientationchange', setAppHeight)
+
+  function missingApis() {
+    var list = []
+    if (!window.crypto || !window.crypto.subtle) list.push('WebCrypto（需要 HTTPS）')
+    if (!window.RTCPeerConnection) list.push('WebRTC')
+    if (!window.WebSocket) list.push('WebSocket')
+    try {
+      if (!window.indexedDB) list.push('IndexedDB')
+    } catch (error) {
+      list.push('IndexedDB')
+    }
+    if (!window.Promise || !window.Promise.allSettled) list.push('Promise.allSettled')
+    return list
+  }
+
+  function diagnostics() {
+    var moduleSupport = false
+    try {
+      new Function('return import("data:text/javascript,export default 1")')
+      moduleSupport = true
+    } catch (error) {
+      moduleSupport = false
+    }
+    return {
+      ua: navigator.userAgent,
+      url: location.href,
+      missing: missingApis(),
+      moduleSupport: moduleSupport,
+      started: Boolean(window.__duoStarted),
+      booted: Boolean(window.__duoBooted),
+      errors: (window.__duoDiag && window.__duoDiag.errors) || []
+    }
+  }
+  window.__duoDiagnostics = diagnostics
+
+  /** 应用没跑起来时，给出能看懂的说明 + 诊断信息，而不是白屏 */
+  window.__duoBootGuard = function () {
+    if (window.__duoBooted) return
+    var view = document.getElementById('view')
+    if (!view) return
+    var lack = missingApis()
+    diag.missing = lack
+    var inApp = /MicroMessenger|QQ\/|Weibo|DingTalk|Feishu|Lark/i.test(navigator.userAgent || '')
+    var lines = []
+    if (lack.length) lines.push('当前浏览器缺少：' + lack.join('、') + '。')
+    lines.push('这个浏览器版本较旧，可能跑不动实时联机。')
+    if (inApp) lines.push('请点右上角「⋯」，选择「在浏览器中打开」。')
+    if (diag.errors.length) lines.push('报错：' + String(diag.errors[0]).slice(0, 160))
+
+    view.innerHTML = ''
+    var page = document.createElement('div')
+    page.className = 'page'
+    var card = document.createElement('div')
+    card.className = 'card stack'
+    var title = document.createElement('div')
+    title.className = 'card__title'
+    title.textContent = '这里打不开游戏'
+    var hint = document.createElement('div')
+    hint.className = 'hint hint--bad'
+    hint.textContent = lines.join(' ')
+    var link = document.createElement('div')
+    link.className = 'invite__link'
+    link.textContent = location.href
+    var button = document.createElement('button')
+    button.type = 'button'
+    button.className = 'btn btn--primary btn--block'
+    button.textContent = '复制链接'
+    button.addEventListener('click', function () {
+      var done = function () {
+        button.textContent = '已复制，去浏览器里粘贴打开'
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(location.href).then(done, function () {
+          button.textContent = '请长按上面的链接复制'
+        })
+      } else {
+        button.textContent = '请长按上面的链接复制'
+      }
+    })
+    var diagTitle = document.createElement('div')
+    diagTitle.className = 'tiny muted'
+    diagTitle.textContent = '诊断信息（点下面的按钮复制，发给我就能定位问题）'
+    var diagBox = document.createElement('div')
+    diagBox.className = 'invite__link'
+    diagBox.textContent = JSON.stringify(diagnostics())
+    var diagButton = document.createElement('button')
+    diagButton.type = 'button'
+    diagButton.className = 'btn btn--ghost btn--block'
+    diagButton.textContent = '复制诊断信息'
+    diagButton.addEventListener('click', function () {
+      var text = JSON.stringify(diagnostics())
+      var fallback = function () {
+        diagButton.textContent = '请长按上面的文字复制'
+      }
+      var done = function () {
+        diagButton.textContent = '已复制'
+      }
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(text).then(done, fallback)
+        return
+      }
+      try {
+        var area = document.createElement('textarea')
+        area.value = text
+        area.style.position = 'fixed'
+        area.style.opacity = '0'
+        document.body.appendChild(area)
+        area.select()
+        if (document.execCommand('copy')) done()
+        else fallback()
+        area.remove()
+      } catch (error) {
+        fallback()
+      }
+    })
+    card.appendChild(title)
+    card.appendChild(hint)
+    card.appendChild(link)
+    card.appendChild(button)
+    card.appendChild(diagTitle)
+    card.appendChild(diagBox)
+    card.appendChild(diagButton)
+    page.appendChild(card)
+    view.appendChild(page)
+  }
+
+  setTimeout(window.__duoBootGuard, 12000)
+})()
+</script>
+</head>
+<body>
+<div id="app" class="app">
+  <header id="topbar" class="topbar" hidden></header>
+  <div id="conn" class="conn" hidden></div>
+  <main id="view" class="view"></main>
+</div>
+<canvas id="fx" class="fx-canvas" aria-hidden="true"></canvas>
+<div id="toasts" class="toasts" role="status" aria-live="polite"></div>
+<div id="modal" class="modal-layer" hidden></div>
+<noscript><p style="padding:24px;color:#fff">需要启用 JavaScript 才能游玩。</p></noscript>
+<script src="./turn-config.js?v=2"></script>
+<script src="./app.js" defer onerror="window.__duoBootGuard && window.__duoBootGuard()"></script>
+</body>
+</html>

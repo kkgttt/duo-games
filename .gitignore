@@ -1,0 +1,9 @@
+# 打包依赖与缓存（放在仓库外或本地都行，不要提交）
+.cache/
+node_modules/
+tools/.cache/
+
+# 系统与编辑器杂项
+.DS_Store
+Thumbs.db
+*.log
