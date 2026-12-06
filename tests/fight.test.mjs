@@ -11,12 +11,16 @@ import {
   createFight,
   setInput,
   setSkin,
+  useSkill,
   step,
   noteFor,
   snapshotOf,
-  parseSnapshot
+  parseSnapshot,
+  SKILLS,
+  SHOTS
 } from '../js/games/fight/logic.js'
 import {SKINS, DEFAULT_SKIN, isSkinId, skinById} from '../js/games/fight/skins.js'
+import {planBotInput} from '../js/games/fight/bot.js'
 
 function press(fight, role, input) {
   assert.equal(setInput(fight, role, {...EMPTY_INPUT, ...input}), true)
@@ -260,8 +264,8 @@ test('皮肤：只是外观，跟着快照带给对方，不影响战斗', () =>
 })
 
 test('皮肤表：默认皮肤存在，不认识的 id 退回默认，每款都有名字和画法', () => {
-  assert.equal(DEFAULT_SKIN, 'poop')
-  assert.equal(isSkinId('poop'), true)
+  assert.equal(DEFAULT_SKIN, 'doodie')
+  assert.equal(isSkinId('doodie'), true)
   assert.equal(isSkinId('round'), true)
   assert.equal(isSkinId('没有这个'), false)
   assert.equal(isSkinId(undefined), false)
@@ -272,6 +276,133 @@ test('皮肤表：默认皮肤存在，不认识的 id 退回默认，每款都�
     assert.equal(typeof skin.draw, 'function', '要有画法')
   }
   assert.equal(new Set(SKINS.map((skin) => skin.id)).size, SKINS.length, 'id 不能重复')
+})
+
+test('技能表：12 个招式，编号 1–12，名字和冷却齐全', () => {
+  assert.equal(SKILLS.length, 12)
+  assert.deepEqual(
+    SKILLS.map((skill) => skill.n),
+    [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12]
+  )
+  assert.equal(SKILLS[0].name, '空翻屎')
+  assert.equal(SKILLS[11].name, '终极大招')
+  for (const skill of SKILLS) {
+    assert.ok(skill.name && skill.cd > 0 && skill.kind, `${skill.n} 号技能信息不全`)
+  }
+})
+
+test('命中屎：飞出去打中对手，扣血并进入冷却', () => {
+  const fight = face(createFight(), 24)
+  assert.equal(useSkill(fight, 'host', 3), true)
+  assert.ok(fight.fighters.host.cd[3] > 0)
+  assert.equal(useSkill(fight, 'host', 3), false, '冷却中不能再放')
+  assert.equal(fight.shots.length, 1)
+  const events = run(fight, 1)
+  assert.ok(events.includes('hit:host:shot'))
+  assert.equal(fight.fighters.guest.hp, FIGHTER.maxHp - SHOTS.snipe.dmg)
+  assert.equal(fight.shots.length, 0, '打中后消失')
+})
+
+test('巨屎：伤害比命中屎高', () => {
+  const fight = face(createFight(), 24)
+  useSkill(fight, 'host', 4)
+  run(fight, 2)
+  assert.equal(fight.fighters.guest.hp, FIGHTER.maxHp - SHOTS.giant.dmg)
+  assert.ok(SHOTS.giant.dmg > SHOTS.snipe.dmg)
+})
+
+test('屎雷：落地后引信烧完爆炸，炸到附近的对手', () => {
+  const fight = face(createFight(), 14)
+  useSkill(fight, 'host', 7)
+  const events = run(fight, 2.2)
+  assert.ok(events.includes('boom'))
+  assert.equal(fight.fighters.guest.hp, FIGHTER.maxHp - SHOTS.mine.dmg)
+})
+
+test('屁冲天撞：冲过去撞到对手', () => {
+  const fight = face(createFight(), 20)
+  useSkill(fight, 'host', 5)
+  const events = run(fight, 0.6)
+  assert.ok(events.includes('hit:host:dash'))
+  assert.equal(fight.fighters.guest.hp, FIGHTER.maxHp - 12)
+})
+
+test('上头干屎：近身重击，伤害比轻拳高', () => {
+  const fight = face(createFight(), 10)
+  useSkill(fight, 'host', 6)
+  const events = run(fight, 0.8)
+  assert.ok(events.includes('hit:host:smash'))
+  assert.equal(fight.fighters.guest.hp, FIGHTER.maxHp - ATTACKS.smash.damage)
+  assert.ok(ATTACKS.smash.damage > ATTACKS.punch.damage)
+})
+
+test('综合连击：三段都打中', () => {
+  const fight = face(createFight(), 9)
+  useSkill(fight, 'host', 11)
+  const events = run(fight, 1)
+  assert.equal(events.filter((event) => event === 'hit:host:combo').length, 3)
+  assert.equal(fight.fighters.guest.hp, FIGHTER.maxHp - 5 - 5 - 8)
+})
+
+test('大便枪 / 终极大招：连发', () => {
+  const gun = face(createFight(), 24)
+  useSkill(gun, 'host', 8)
+  assert.equal(gun.fighters.host.burst.n, 5)
+  run(gun, 0.8)
+  assert.ok(gun.fighters.guest.hp < FIGHTER.maxHp)
+
+  const ultra = face(createFight(), 24)
+  useSkill(ultra, 'host', 12)
+  assert.equal(ultra.fighters.host.burst.n, 9)
+  run(ultra, 1.8)
+  assert.ok(ultra.fighters.guest.hp < FIGHTER.maxHp)
+})
+
+test('躺屎 / 上头干屎 / 屁冲天撞不能在空中放；冷却好了能再放', () => {
+  const fight = createFight()
+  press(fight, 'host', {jump: true})
+  run(fight, 0.15)
+  assert.equal(useSkill(fight, 'host', 2), false)
+  assert.equal(useSkill(fight, 'host', 6), false)
+  assert.equal(useSkill(fight, 'host', 5), false)
+  press(fight, 'host', {})
+  run(fight, 1.5)
+  assert.equal(useSkill(fight, 'host', 2), true)
+  run(fight, SKILLS[1].cd + 0.2)
+  assert.equal(useSkill(fight, 'host', 2), true, '冷却结束后可以再放')
+  assert.equal(useSkill(fight, 'nobody', 2), false)
+  assert.equal(useSkill(fight, 'host', 99), false)
+})
+
+test('快照带上飞行物、冷却和最近放的技能', () => {
+  const fight = face(createFight(), 24)
+  useSkill(fight, 'host', 3)
+  run(fight, 0.1)
+  const parsed = parseSnapshot(JSON.parse(JSON.stringify(snapshotOf(fight))))
+  assert.equal(parsed.shots.length, 1)
+  assert.equal(parsed.shots[0].k, SHOTS.snipe.k)
+  assert.equal(parsed.shots[0].owner, 'host')
+  assert.ok(parsed.fighters.host.cd[3] > 0)
+  assert.equal(parsed.fighters.host.lastSkill, 3)
+})
+
+test('人机：远处会靠近并放远程技能；近处出拳脚；硬直中不操作', () => {
+  const far = planBotInput(createFight(), 'guest', 'hard', () => 0)
+  assert.equal(far.left, true, '对手在左边，应该往左走')
+  assert.ok(far.skill >= 1 && far.skill <= 12, '远距离应该放远程技能')
+
+  const close = face(createFight(), 10)
+  const attack = planBotInput(close, 'guest', 'hard', () => 0)
+  assert.equal(attack.punch, true)
+
+  const busy = face(createFight(), 10)
+  busy.fighters.guest.state = 'hit'
+  busy.fighters.guest.t = 0.2
+  assert.deepEqual(planBotInput(busy, 'guest', 'hard', () => 0), {...EMPTY_INPUT})
+
+  const over = createFight()
+  over.winner = 'host'
+  assert.deepEqual(planBotInput(over, 'guest', 'hard', () => 0), {...EMPTY_INPUT})
 })
 
 test('快照：打包再还原后和模拟器里的内容一致', () => {

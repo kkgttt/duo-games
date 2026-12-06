@@ -5,6 +5,8 @@ import {chooseMove} from '../js/games/gomoku/bot.js'
 import {TABLE, clampPaddle} from '../js/games/airhockey/logic.js'
 import {botPaddleTarget} from '../js/games/airhockey/bot.js'
 import {BOT_LEVELS, createBotId, createBotStore} from '../js/core/bot.js'
+import {choosePlacement, evaluateBoard} from '../js/games/blockbattle/bot.js'
+import {createGame, COLS, ROWS, PIECES, collides} from '../js/games/blockbattle/logic.js'
 
 /** 按顺序落子，构造一个轮到 guest 的局面 */
 function play(moves) {
@@ -122,4 +124,45 @@ test('人机基础设施：难度档、id、本地用户状态', () => {
   assert.equal(seen.length, 1, '取消订阅后不再收到')
   store.clear()
   assert.equal(store.get('paddle'), undefined)
+})
+
+/* ---------- 方块对战人机 ---------- */
+
+test('方块人机：落点合法，而且贴底', () => {
+  const state = createGame(7)
+  const target = choosePlacement(state.board, state.cur, 'hard', () => 0)
+  assert.ok(target, '应该给出落点')
+  const cells = PIECES[state.cur.type][target.rot].map(([x, y]) => [target.x + x, y])
+  assert.equal(collides(state.board, cells), false, '出生位置不能撞')
+  let y = 0
+  while (!collides(state.board, cells.map(([cx, cy]) => [cx, y + cy + 1]))) y += 1
+  assert.ok(y >= 0)
+  assert.equal(choosePlacement(state.board, null, 'hard'), null, '没有当前方块时不给落点')
+})
+
+test('方块人机：给棋盘打分——消行加分，堆高和有洞扣分', () => {
+  const flat = new Array(COLS * ROWS).fill(0)
+  const tall = flat.slice()
+  for (let r = 0; r < 12; r++) tall[r * COLS] = 1
+  assert.ok(evaluateBoard(flat, 1) > evaluateBoard(tall, 0), '消行应该比堆高得分高')
+  assert.ok(evaluateBoard(flat, 0) > evaluateBoard(tall, 0), '堆得高应该扣分')
+
+  const solid = flat.slice()
+  const hole = flat.slice()
+  for (let r = 15; r < 20; r++) {
+    solid[r * COLS] = 1
+    solid[r * COLS + 1] = 1
+    hole[r * COLS] = 1
+    hole[r * COLS + 1] = 1
+  }
+  hole[19 * COLS] = 0
+  assert.ok(evaluateBoard(solid, 0) > evaluateBoard(hole, 0), '有洞应该扣分')
+})
+
+test('方块人机：普通档偶尔不走最优解，困难档总走最优', () => {
+  const state = createGame(11)
+  const best = choosePlacement(state.board, state.cur, 'hard', () => 0)
+  const sloppy = choosePlacement(state.board, state.cur, 'normal', () => 0)
+  assert.notDeepEqual(sloppy, best, '普通档这次应该走一步错棋')
+  assert.deepEqual(choosePlacement(state.board, state.cur, 'normal', () => 0.9), best)
 })

@@ -1,13 +1,13 @@
-import {STAGE, FIGHTER} from './logic.js'
+import {STAGE, FIGHTER, SHOTS, SHOT_BY_K, SKILLS} from './logic.js'
 import {SKINS, skinById} from './skins.js'
 import {fitCanvas} from '../../core/gamekit.js'
 
-// 房主披红斗篷、客人披蓝斗篷（斗篷颜色由角色决定，所有皮肤共用）
+// 房主穿红衣、客人穿蓝衣（颜色跟着角色走，两边一眼分得清）
 const CAPE = {
-  host: ['#ff5a6a', '#ff9a6b'],
-  guest: ['#3aa0ff', '#8f9bff']
+  host: ['#e8323c', '#ff7a6b'],
+  guest: ['#2f7de0', '#7bb4ff']
 }
-const MOVE_NAME = {punch: '便便拳', kick: '黄金旋风腿'}
+const OUTLINE = '#2a1a12'
 
 function roundRect(ctx, x, y, w, h, r) {
   ctx.beginPath()
@@ -19,93 +19,96 @@ function roundRect(ctx, x, y, w, h, r) {
   ctx.closePath()
 }
 
-/** 舞台：卫生间主题——瓷砖墙、地砖、马桶、洗手台和一块 WC 牌子 */
-function drawStage(ctx) {
+/** 舞台：照 4399 版的画风——蓝天、白云、草地，左边吊着一个翻白眼的布偶 */
+function drawStage(ctx, time) {
   const {w, h, floor} = STAGE
   const floorY = h - floor
 
-  const wall = ctx.createLinearGradient(0, 0, 0, floorY)
-  wall.addColorStop(0, '#9fd8f2')
-  wall.addColorStop(1, '#cdeefb')
-  ctx.fillStyle = wall
+  const sky = ctx.createLinearGradient(0, 0, 0, floorY)
+  sky.addColorStop(0, '#a9e4f6')
+  sky.addColorStop(1, '#e2f8fd')
+  ctx.fillStyle = sky
   ctx.fillRect(0, 0, w, floorY)
 
-  // 瓷砖
-  ctx.strokeStyle = 'rgba(255,255,255,.75)'
-  ctx.lineWidth = 0.35
+  // 云（慢慢飘）
+  const cloud = (x, y, s) => {
+    ctx.beginPath()
+    ctx.arc(x, y, 5 * s, 0, Math.PI * 2)
+    ctx.arc(x + 6 * s, y - 2.2 * s, 6.2 * s, 0, Math.PI * 2)
+    ctx.arc(x + 13 * s, y, 5 * s, 0, Math.PI * 2)
+    ctx.arc(x + 6.5 * s, y + 2 * s, 5.6 * s, 0, Math.PI * 2)
+    ctx.fill()
+  }
+  ctx.fillStyle = 'rgba(255,255,255,.95)'
+  const drift = (time / 90) % 140
+  cloud(6 + drift * 0.2, 11, 1.2)
+  cloud(48 + drift * 0.12, 7, 1)
+  cloud(78 + drift * 0.08, 17, 1.35)
+  cloud(28 + drift * 0.15, 24, 0.8)
+
+  // 吊着的布偶（纯装饰，致敬原版）
+  ctx.save()
+  ctx.strokeStyle = '#3a3a3a'
+  ctx.lineWidth = 0.4
   ctx.beginPath()
-  for (let x = 0; x <= w; x += 8) {
-    ctx.moveTo(x, 0)
-    ctx.lineTo(x, floorY)
-  }
-  for (let y = floorY; y >= 0; y -= 8) {
-    ctx.moveTo(0, y)
-    ctx.lineTo(w, y)
-  }
+  ctx.moveTo(11, 0)
+  ctx.lineTo(11, 15)
   ctx.stroke()
-
-  // 墙上的高光
-  const sheen = ctx.createLinearGradient(0, 0, 0, floorY * 0.6)
-  sheen.addColorStop(0, 'rgba(255,255,255,.35)')
-  sheen.addColorStop(1, 'rgba(255,255,255,0)')
-  ctx.fillStyle = sheen
-  ctx.fillRect(0, 0, w, floorY * 0.6)
-
-  // WC 牌子
-  ctx.save()
-  roundRect(ctx, 43, 12, 14, 8, 2)
-  ctx.fillStyle = '#2a3478'
+  ctx.translate(11, 15)
+  ctx.rotate(Math.sin(time / 800) * 0.14)
+  ctx.fillStyle = '#e9f0d4'
+  ctx.strokeStyle = '#5b6b4a'
+  ctx.lineWidth = 0.4
+  roundRect(ctx, -3, 0, 6, 12, 2.4)
   ctx.fill()
-  ctx.fillStyle = '#ffffff'
-  ctx.font = 'bold 5px sans-serif'
-  ctx.textAlign = 'center'
-  ctx.textBaseline = 'middle'
-  ctx.fillText('WC', 50, 16.4)
-  ctx.restore()
-
-  // 马桶（左侧）
-  ctx.save()
-  ctx.fillStyle = '#f7f8fc'
-  roundRect(ctx, 8, floorY - 15, 10, 7, 2)
-  ctx.fill()
-  roundRect(ctx, 9.5, floorY - 8, 7, 8, 1.5)
-  ctx.fill()
-  ctx.fillStyle = '#dfe6f5'
-  roundRect(ctx, 7, floorY - 16.5, 12, 2.4, 1.2)
-  ctx.fill()
-  ctx.restore()
-
-  // 洗手台 + 镜子（右侧）
-  ctx.save()
-  ctx.fillStyle = 'rgba(255,255,255,.55)'
-  roundRect(ctx, 76, 14, 14, 14, 3)
-  ctx.fill()
-  ctx.strokeStyle = '#f7f8fc'
-  ctx.lineWidth = 1.2
   ctx.stroke()
-  ctx.fillStyle = '#f7f8fc'
-  roundRect(ctx, 74, floorY - 12, 18, 4, 1.6)
+  ctx.beginPath()
+  ctx.arc(0, -3.2, 3.2, 0, Math.PI * 2)
   ctx.fill()
-  roundRect(ctx, 81.5, floorY - 8, 3, 8, 1)
-  ctx.fill()
+  ctx.stroke()
+  ctx.beginPath()
+  ctx.moveTo(-1.6, -4.2)
+  ctx.lineTo(-0.4, -3)
+  ctx.moveTo(-0.4, -4.2)
+  ctx.lineTo(-1.6, -3)
+  ctx.moveTo(0.6, -4.2)
+  ctx.lineTo(1.8, -3)
+  ctx.moveTo(1.8, -4.2)
+  ctx.lineTo(0.6, -3)
+  ctx.moveTo(-3, 3)
+  ctx.lineTo(-5.4, 7)
+  ctx.moveTo(3, 3)
+  ctx.lineTo(5.4, 7)
+  ctx.moveTo(-1.4, 12)
+  ctx.lineTo(-2, 16)
+  ctx.moveTo(1.4, 12)
+  ctx.lineTo(2, 16)
+  ctx.stroke()
   ctx.restore()
 
-  // 地面
+  // 草地
   const ground = ctx.createLinearGradient(0, floorY, 0, h)
-  ground.addColorStop(0, '#6d7fb8')
-  ground.addColorStop(1, '#46538a')
+  ground.addColorStop(0, '#62c24c')
+  ground.addColorStop(1, '#3f9a36')
   ctx.fillStyle = ground
-  ctx.fillRect(0, floorY, w, floor)
-  ctx.strokeStyle = 'rgba(255,255,255,.28)'
-  ctx.lineWidth = 0.35
   ctx.beginPath()
-  for (let x = 0; x <= w; x += 10) {
-    ctx.moveTo(x, floorY)
-    ctx.lineTo(x - 3, h)
+  ctx.moveTo(0, floorY + 0.6)
+  ctx.quadraticCurveTo(w * 0.5, floorY - 1.6, w, floorY + 0.6)
+  ctx.lineTo(w, h)
+  ctx.lineTo(0, h)
+  ctx.closePath()
+  ctx.fill()
+  ctx.fillStyle = 'rgba(255,255,255,.25)'
+  ctx.fillRect(0, floorY + 0.6, w, 0.35)
+  // 小黄花
+  for (let i = 0; i < 14; i++) {
+    const x = 4 + ((i * 7.3) % (w - 8))
+    const y = floorY + 2 + ((i * 3.1) % (floor - 3))
+    ctx.fillStyle = i % 3 === 0 ? '#ffffff' : '#ffe04a'
+    ctx.beginPath()
+    ctx.arc(x, y, 0.45, 0, Math.PI * 2)
+    ctx.fill()
   }
-  ctx.stroke()
-  ctx.fillStyle = 'rgba(255,255,255,.5)'
-  ctx.fillRect(0, floorY, w, 0.5)
 }
 
 /** 一个角色：把舞台坐标摆好（平移、挨打 / 倒地时的旋转），身体交给皮肤去画 */
@@ -136,6 +139,47 @@ function drawHero(ctx, fighter, role, time, flash, skinId) {
     ctx.ellipse(0, -h * 0.42, w * 0.62, h * 0.5, 0, 0, Math.PI * 2)
     ctx.fill()
     ctx.globalAlpha = 1
+  }
+  ctx.restore()
+}
+
+/** 飞行物：便便弹（小坨）、巨屎（大）、屎雷（带引信） */
+function drawShot(ctx, shot, time) {
+  const spec = SHOT_BY_K[shot.k]
+  if (!spec) return
+  const r = spec.r
+  ctx.save()
+  ctx.translate(shot.x, STAGE.h - shot.y)
+  ctx.strokeStyle = OUTLINE
+  ctx.lineWidth = 0.3
+  if (shot.k === SHOTS.mine.k) {
+    ctx.fillStyle = '#6b4423'
+    ctx.beginPath()
+    ctx.ellipse(0, 0, r * 1.25, r * 0.8, 0, 0, Math.PI * 2)
+    ctx.fill()
+    ctx.stroke()
+    ctx.fillStyle = Math.sin(time / 60) > 0 ? '#ff5a3c' : '#ffd23c'
+    ctx.beginPath()
+    ctx.arc(r * 0.5, -r * 0.9, r * 0.38, 0, Math.PI * 2)
+    ctx.fill()
+  } else {
+    ctx.scale(shot.vx >= 0 ? 1 : -1, 1)
+    ctx.fillStyle = spec.k === SHOTS.ultra.k ? '#c98a4b' : '#a8703a'
+    const tiers = [
+      [r * 0.3, r, r * 0.55],
+      [-r * 0.25, r * 0.75, r * 0.45],
+      [-r * 0.7, r * 0.45, r * 0.35]
+    ]
+    for (const [cy, rx, ry] of tiers) {
+      ctx.beginPath()
+      ctx.ellipse(0, cy, rx, ry, 0, 0, Math.PI * 2)
+      ctx.fill()
+      ctx.stroke()
+    }
+    ctx.fillStyle = 'rgba(255,255,255,.35)'
+    ctx.beginPath()
+    ctx.ellipse(-r * 0.3, -r * 0.2, r * 0.22, r * 0.12, -0.5, 0, Math.PI * 2)
+    ctx.fill()
   }
   ctx.restore()
 }
@@ -196,25 +240,30 @@ function drawBars(ctx, fight) {
   ctx.restore()
 }
 
-/** 大便超人绘制：卫生间舞台 + 两个角色（按各自选的皮肤）+ 血条 */
+/** 大便超人绘制：蓝天草地舞台 + 两个角色（按各自选的皮肤）+ 飞行物 + 血条 */
 export function createFightView(canvas) {
   const seen = {
-    host: {state: '', flash: 0, name: '', nameT: 0},
-    guest: {state: '', flash: 0, name: '', nameT: 0}
+    host: {state: '', flash: 0, name: '', nameT: 0, skill: 0},
+    guest: {state: '', flash: 0, name: '', nameT: 0, skill: 0}
   }
 
   function track(role, fighter, dt) {
     const info = seen[role]
     if (fighter.state !== info.state) {
       if (fighter.state === 'hit' || fighter.state === 'ko') info.flash = 1
-      if (fighter.state === 'punch' || fighter.state === 'kick') {
-        info.name = MOVE_NAME[fighter.state]
-        info.nameT = 1
-      }
       info.state = fighter.state
     }
+    const skill = fighter.lastSkill || 0
+    if (skill !== info.skill) {
+      info.skill = skill
+      const def = SKILLS[skill - 1]
+      if (def) {
+        info.name = def.name
+        info.nameT = 1
+      }
+    }
     info.flash = Math.max(0, info.flash - dt / 160)
-    info.nameT = Math.max(0, info.nameT - dt / 620)
+    info.nameT = Math.max(0, info.nameT - dt / 700)
   }
 
   function draw(fight, dt = 16, time = performance.now()) {
@@ -230,7 +279,7 @@ export function createFightView(canvas) {
     ctx.save()
     roundRect(ctx, 0, 0, STAGE.w, STAGE.h, 3)
     ctx.clip()
-    drawStage(ctx)
+    drawStage(ctx, time)
 
     for (const role of ['host', 'guest']) track(role, fight.fighters[role], dt)
 
@@ -239,7 +288,7 @@ export function createFightView(canvas) {
       const fighter = fight.fighters[role]
       const lift = Math.max(0, fighter.y - STAGE.floor)
       const radius = FIGHTER.w * 0.55 * Math.max(0.45, 1 - lift / 40)
-      ctx.fillStyle = 'rgba(11,16,36,.28)'
+      ctx.fillStyle = 'rgba(20,60,20,.25)'
       ctx.beginPath()
       ctx.ellipse(fighter.x, STAGE.h - STAGE.floor + 1.2, radius, 1.3, 0, 0, Math.PI * 2)
       ctx.fill()
@@ -257,6 +306,7 @@ export function createFightView(canvas) {
         drawMoveName(ctx, fighter, seen[role].name, seen[role].nameT)
       }
     }
+    for (const shot of fight.shots || []) drawShot(ctx, shot, time)
 
     drawBars(ctx, fight)
     ctx.restore()

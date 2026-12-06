@@ -11,6 +11,7 @@ import {
   gravityMs
 } from './logic.js'
 import {renderBoard, renderPiece} from './view.js'
+import {createBlocksBot} from './bot.js'
 import {createHud, createCountdown, createLoop, fitBox} from '../../core/gamekit.js'
 import {el, toast} from '../../core/ui.js'
 
@@ -80,6 +81,9 @@ export function mount(container, ctx) {
   })
 
   const state = createGame((Date.now() ^ (Math.random() * 0x7fffffff)) >>> 0)
+  // 房间里有人机时：它占客人座位，自己维护一份棋盘，消行 / 顶出走和真实客人一样的入口
+  const bot = ctx.bot ? createBlocksBot({ctx, level: ctx.bot.level}) : null
+  ctx.setBot?.(bot)
   const boardState = ctx.userState('board', null, {
     maxBytes: 4096,
     validate: (next) => typeof next === 'string' && next.length <= 4096
@@ -157,6 +161,7 @@ export function mount(container, ctx) {
 
   const loop = createLoop((dt) => {
     countdown.update()
+    bot?.update(dt)
     if (!ended && !state.over && ctx.live()) {
       acc += dt
       const interval = gravityMs(state.level)
@@ -203,6 +208,8 @@ export function mount(container, ctx) {
       countdown.destroy()
       hud.destroy()
       fit()
+      bot?.destroy()
+      ctx.setBot?.(null)
       offPeer?.()
       boardState.clear().catch(() => {})
       window.removeEventListener('keydown', onKey)

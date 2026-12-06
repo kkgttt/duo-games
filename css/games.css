@@ -449,6 +449,60 @@
   height: 100%;
 }
 
+/* 舞台和右侧的技能栏并排 */
+.fight-row {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  width: 100%;
+}
+
+/* 技能栏：照原版右侧的数字按钮，1–12 两列排开 */
+.skill-panel {
+  display: grid;
+  grid-template-columns: repeat(2, 82px);
+  gap: 5px;
+  flex: none;
+}
+
+.skill-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  height: 26px;
+  padding: 0 7px;
+  border-radius: var(--radius-pill);
+  border: 1px solid var(--line-strong);
+  background: #1a2148;
+  color: #fff;
+  font-size: 11px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  cursor: pointer;
+  touch-action: manipulation;
+  transition: transform var(--dur-fast) var(--ease-out), opacity var(--dur-fast);
+}
+
+.skill-btn:active {
+  transform: scale(0.94);
+}
+
+.skill-btn.is-first {
+  background: #e8323c;
+}
+
+.skill-btn.is-cooling {
+  opacity: 0.45;
+}
+
+.skill-btn__n {
+  font-family: var(--font-num);
+  font-weight: 800;
+  opacity: 0.85;
+}
+
 .fight-controls {
   display: flex;
   justify-content: space-between;
@@ -520,6 +574,43 @@
   50% {
     transform: rotate(-90deg);
   }
+}
+
+/* 贪吃蛇：十字方向键（上单独一行，左下右一行），比四个键排成一条好按 */
+.dpad {
+  display: grid;
+  grid-template-columns: repeat(3, 66px);
+  grid-template-rows: repeat(2, 54px);
+  gap: 8px;
+  justify-content: center;
+  margin: 0 auto;
+}
+
+.dpad .pad-btn {
+  min-width: 0;
+  max-width: none;
+  min-height: 0;
+  font-size: 22px;
+}
+
+.dpad__up {
+  grid-column: 2;
+  grid-row: 1;
+}
+
+.dpad__left {
+  grid-column: 1;
+  grid-row: 2;
+}
+
+.dpad__down {
+  grid-column: 2;
+  grid-row: 2;
+}
+
+.dpad__right {
+  grid-column: 3;
+  grid-row: 2;
 }
 
 /* 你画我猜 */
