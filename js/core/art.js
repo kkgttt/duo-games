@@ -31,22 +31,6 @@ const sparkle = (x, y, r = 7, color = '#fff', opacity = 0.9) =>
 const ball = (cx, cy, r, fill, hi = 'rgba(255,255,255,.55)') =>
   `<g><circle cx="${cx}" cy="${cy}" r="${r}" fill="${fill}"/><ellipse cx="${cx - r * 0.28}" cy="${cy - r * 0.36}" rx="${r * 0.42}" ry="${r * 0.26}" fill="${hi}"/></g>`
 
-/** 大便超人：三层便便 + 斗篷 + 眼睛微笑（dir: 1 朝右 / -1 朝左） */
-const hero = (cx, baseY, dir, cape) =>
-  `<g>
-    <path d="M${cx - dir * 6} ${baseY - 40} Q${cx - dir * 46} ${baseY - 30} ${cx - dir * 40} ${baseY - 2} Q${cx - dir * 24} ${baseY - 12} ${cx - dir * 4} ${baseY - 10} Z" fill="${cape}"/>
-    <ellipse cx="${cx}" cy="${baseY - 10}" rx="26" ry="12" fill="#a8703a"/>
-    <ellipse cx="${cx}" cy="${baseY - 24}" rx="20" ry="11" fill="#b97f45"/>
-    <ellipse cx="${cx}" cy="${baseY - 37}" rx="14" ry="9" fill="#c98f52"/>
-    <path d="M${cx - 6} ${baseY - 44} Q${cx} ${baseY - 58} ${cx + 4} ${baseY - 45} Z" fill="#c98f52"/>
-    <ellipse cx="${cx - 10}" cy="${baseY - 26}" rx="5" ry="3" fill="rgba(255,255,255,.28)"/>
-    <circle cx="${cx + dir * 5 - 8}" cy="${baseY - 30}" r="5.5" fill="#fff"/>
-    <circle cx="${cx + dir * 5 + 8}" cy="${baseY - 30}" r="5.5" fill="#fff"/>
-    <circle cx="${cx + dir * 7 - 8}" cy="${baseY - 30}" r="2.6" fill="#2b1a0e"/>
-    <circle cx="${cx + dir * 7 + 8}" cy="${baseY - 30}" r="2.6" fill="#2b1a0e"/>
-    <path d="M${cx + dir * 4 - 8} ${baseY - 20} Q${cx + dir * 4} ${baseY - 13} ${cx + dir * 4 + 8} ${baseY - 20}" fill="none" stroke="#3a2413" stroke-width="2.4" stroke-linecap="round"/>
-  </g>`
-
 export const ART = {
   gomoku: svg(
     `
@@ -237,29 +221,80 @@ export const ART = {
     </linearGradient>`
   ),
 
-  fight: svg(
+  tank: svg(
     `
-    <rect width="320" height="200" fill="url(#bgFight)"/>
-    <g stroke="rgba(255,255,255,.4)" stroke-width="1.4">
-      ${Array.from({length: 9}, (_, i) => `<line x1="${i * 40}" y1="0" x2="${i * 40}" y2="150"/>`).join('')}
-      ${Array.from({length: 4}, (_, i) => `<line x1="0" y1="${i * 40 + 20}" x2="320" y2="${i * 40 + 20}"/>`).join('')}
+    <rect width="320" height="200" fill="url(#bgTank)"/>
+    <circle cx="250" cy="40" r="90" fill="url(#glow)"/>
+    <rect x="34" y="28" width="252" height="144" rx="26" fill="#e9eef5" stroke="rgba(255,255,255,.5)" stroke-width="2"/>
+    <g fill="#3b4560">
+      <rect x="52" y="46" width="34" height="34" rx="8"/>
+      <rect x="120" y="46" width="34" height="34" rx="8"/>
+      <rect x="188" y="46" width="34" height="34" rx="8"/>
+      <rect x="86" y="96" width="34" height="34" rx="8"/>
+      <rect x="154" y="96" width="34" height="34" rx="8"/>
+      <rect x="222" y="96" width="34" height="34" rx="8"/>
     </g>
-    <rect x="0" y="150" width="320" height="50" fill="#5a6aa6"/>
-    <rect x="0" y="150" width="320" height="4" fill="rgba(255,255,255,.45)"/>
-    <rect x="18" y="14" width="118" height="14" rx="7" fill="rgba(11,16,36,.55)"/>
-    <rect x="18" y="14" width="92" height="14" rx="7" fill="#ff5a6a"/>
-    <rect x="184" y="14" width="118" height="14" rx="7" fill="rgba(11,16,36,.55)"/>
-    <rect x="210" y="14" width="92" height="14" rx="7" fill="#3aa0ff"/>
-    <circle cx="160" cy="21" r="15" fill="#0b1024" stroke="rgba(255,255,255,.75)" stroke-width="2"/>
-    <text x="160" y="26" font-size="13" font-weight="700" fill="#fff" text-anchor="middle" font-family="sans-serif">60</text>
-    ${hero(96, 152, 1, '#ff5a6a')}
-    ${hero(224, 152, -1, '#3aa0ff')}
-    <path d="M138 100 L182 100" stroke="#ffe08a" stroke-width="5" stroke-linecap="round" stroke-dasharray="2 10"/>
-    ${sparkle(288, 62, 8, '#ffe08a')}
-    ${sparkle(34, 70, 6, '#2fdcff', 0.8)}
+    <rect x="60" y="128" width="44" height="28" rx="8" fill="#3b82f6"/>
+    <rect x="88" y="137" width="30" height="10" rx="4" fill="#111827"/>
+    <rect x="208" y="60" width="44" height="28" rx="8" fill="#f59e0b"/>
+    <rect x="186" y="69" width="30" height="10" rx="4" fill="#111827"/>
+    <path d="M126 142 L196 92 L182 62" stroke="#fbbf24" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 9" fill="none"/>
+    ${sparkle(276, 150, 8, '#ffcb5c')}
+    ${sparkle(44, 40, 6, '#2fdcff', 0.8)}
   `,
-    `<linearGradient id="bgFight" x1="0" y1="0" x2="0" y2="1">
-      <stop offset="0" stop-color="#9fd8f2"/><stop offset="1" stop-color="#cdeefb"/>
+    `<linearGradient id="bgTank" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#1f2a5c"/><stop offset="1" stop-color="#0f3b4a"/>
+    </linearGradient>`
+  ),
+
+  reversi: svg(
+    `
+    <rect width="320" height="200" fill="url(#bgReversi)"/>
+    <circle cx="70" cy="40" r="90" fill="url(#glow)"/>
+    <rect x="76" y="20" width="168" height="160" rx="22" fill="#1f9d63" stroke="rgba(255,255,255,.35)" stroke-width="2"/>
+    <g stroke="rgba(255,255,255,.28)" stroke-width="1.6">
+      ${Array.from({length: 5}, (_, i) => `<line x1="${76 + i * 42}" y1="20" x2="${76 + i * 42}" y2="180"/>`).join('')}
+      ${Array.from({length: 5}, (_, i) => `<line x1="76" y1="${20 + i * 40}" x2="244" y2="${20 + i * 40}"/>`).join('')}
+    </g>
+    ${ball(139, 60, 15, '#0b1024')}
+    ${ball(181, 100, 15, '#0b1024')}
+    ${ball(139, 140, 15, '#0b1024')}
+    ${ball(181, 60, 15, '#f5f7ff', 'rgba(0,0,0,.18)')}
+    ${ball(139, 100, 15, '#f5f7ff', 'rgba(0,0,0,.18)')}
+    ${ball(181, 140, 15, '#f5f7ff', 'rgba(0,0,0,.18)')}
+    <path d="M160 80 L160 120" stroke="url(#g2)" stroke-width="5" stroke-linecap="round" opacity=".9"/>
+    ${sparkle(262, 46, 9, '#ffcb5c')}
+    ${sparkle(52, 150, 6, '#2fdcff', 0.8)}
+  `,
+    `<linearGradient id="bgReversi" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#0f3b4a"/><stop offset="1" stop-color="#2b1d66"/>
+    </linearGradient>`
+  ),
+
+  dots: svg(
+    `
+    <rect width="320" height="200" fill="url(#bgDots)"/>
+    <circle cx="250" cy="150" r="90" fill="url(#glow)"/>
+    <g stroke="rgba(255,255,255,.25)" stroke-width="5" stroke-linecap="round">
+      <line x1="92" y1="60" x2="146" y2="60"/><line x1="146" y1="60" x2="200" y2="60"/>
+      <line x1="92" y1="114" x2="146" y2="114"/>
+      <line x1="92" y1="60" x2="92" y2="114"/><line x1="200" y1="60" x2="200" y2="114"/>
+      <line x1="146" y1="114" x2="146" y2="168"/><line x1="92" y1="168" x2="146" y2="168"/>
+    </g>
+    <g stroke="#ff7bb0" stroke-width="6" stroke-linecap="round">
+      <line x1="146" y1="60" x2="146" y2="114"/><line x1="200" y1="114" x2="254" y2="114"/>
+    </g>
+    <g stroke="#2fdcff" stroke-width="6" stroke-linecap="round">
+      <line x1="92" y1="114" x2="92" y2="168"/><line x1="200" y1="60" x2="254" y2="60"/>
+    </g>
+    <rect x="150" y="64" width="46" height="46" rx="8" fill="rgba(255,123,176,.35)"/>
+    <rect x="96" y="118" width="46" height="46" rx="8" fill="rgba(47,220,255,.3)"/>
+    ${[92, 146, 200, 254].map((x) => [60, 114, 168].map((y) => ball(x, y, 7, '#f5f7ff', 'rgba(0,0,0,.2)')).join('')).join('')}
+    ${sparkle(60, 44, 8, '#ffcb5c')}
+    ${sparkle(276, 40, 6, '#2fdcff', 0.8)}
+  `,
+    `<linearGradient id="bgDots" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#3a1f66"/><stop offset="1" stop-color="#27307a"/>
     </linearGradient>`
   )
 }

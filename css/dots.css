@@ -1,0 +1,61 @@
+/* 点格棋：宽度定尺寸，高度用 padding-top 百分比撑出正方形（不依赖 aspect-ratio） */
+.dots-wrap {
+  position: relative;
+  width: min(100%, 68vh);
+}
+
+.dots-wrap::before {
+  content: '';
+  display: block;
+  padding-top: 100%;
+}
+
+.dots-wrap canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 底部图例：黑方 / 白方 */
+.dots-legend {
+  display: flex;
+  gap: var(--gap-3);
+  justify-content: center;
+  align-items: center;
+  flex-wrap: wrap;
+  padding: var(--gap-2) var(--gap-2) 0;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.dots-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+
+.dots-legend__dot {
+  width: 12px;
+  height: 12px;
+  border-radius: var(--radius-pill);
+  display: inline-block;
+}
+
+.dots-legend__dot--black {
+  background: linear-gradient(135deg, #5d6bd2 0%, #1b2350 100%);
+  box-shadow: 0 0 0 1px rgba(190, 200, 255, 0.45);
+}
+
+.dots-legend__dot--white {
+  background: linear-gradient(135deg, #ffffff 0%, #c3cdf7 100%);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
+}
+
+/* 底部提示 */
+.dots-tip {
+  text-align: center;
+  padding: var(--gap-1) var(--gap-2) 0;
+  min-height: 18px;
+}

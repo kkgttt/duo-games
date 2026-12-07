@@ -1,0 +1,38 @@
+/* 黑白棋（翻转棋） */
+
+/* 宽度定尺寸，高度用 padding-top 百分比撑出正方形（不依赖 aspect-ratio） */
+.reversi-wrap {
+  position: relative;
+  width: min(100%, 68vh);
+}
+
+.reversi-wrap::before {
+  content: '';
+  display: block;
+  padding-top: 100%;
+}
+
+.reversi-wrap canvas {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 底部提示行 */
+.reversi-tip {
+  padding: 0 12px calc(6px + var(--safe-b));
+  text-align: center;
+  line-height: 1.4;
+}
+
+@media (max-height: 640px) {
+  .reversi-wrap {
+    width: min(100%, 62vh);
+  }
+
+  .reversi-tip {
+    font-size: 11px;
+  }
+}

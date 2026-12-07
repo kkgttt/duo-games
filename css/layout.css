@@ -41,22 +41,46 @@
   cursor: grabbing;
 }
 
-/* 横屏矮屏（手机横过来）：顶栏压成一行，少占高度 */
+/* 横屏矮屏（手机横过来）：顶栏和连接条压到最薄、半透明，尽量不挡视线（仍然可以按住拖走） */
 @media (max-height: 560px) and (orientation: landscape) {
   .topbar {
-    padding: 5px 10px;
+    padding: 2px 6px;
+    gap: 2px;
+    background: rgba(11, 16, 36, 0.32);
+    border-bottom-color: transparent;
+    box-shadow: none;
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .topbar .icon-btn {
+    width: 30px;
+    height: 30px;
   }
 
   .topbar__title {
     display: flex;
     align-items: baseline;
     gap: 8px;
-    font-size: 13px;
+    font-size: 12px;
+    opacity: 0.75;
   }
 
   .topbar__sub {
     display: inline;
     font-size: 11px;
+  }
+
+  .conn {
+    padding: 1px 10px;
+    font-size: 10px;
+    background: transparent;
+    border-bottom-color: transparent;
+  }
+
+  .conn__dot {
+    width: 6px;
+    height: 6px;
   }
 }
 

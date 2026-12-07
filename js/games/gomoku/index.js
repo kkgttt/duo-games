@@ -56,6 +56,7 @@ export function mount(container, ctx) {
     const result = applyMove(ctx.state(), role, r, c)
     if (!result.ok) {
       if (role !== ctx.role && ctx.otherId) ctx.send('notice', {text: result.error}, {target: ctx.otherId})
+      else toast(result.error, 'bad')
       return
     }
     await ctx.setState(result.state)

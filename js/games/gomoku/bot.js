@@ -1,5 +1,5 @@
 // 五子棋人机：纯逻辑的选点 + 一个很薄的「想一下再落子」外壳
-import {SIZE, EMPTY, BLACK, WHITE, stoneOf, inBounds} from './logic.js'
+import {SIZE, EMPTY, BLACK, WHITE, stoneOf, inBounds, forbiddenReason} from './logic.js'
 
 const DIRS = [
   [0, 1],
@@ -57,6 +57,8 @@ export function chooseMove(state, role, level = 'normal', rng = Math.random) {
   for (let r = 0; r < SIZE; r++) {
     for (let c = 0; c < SIZE; c++) {
       if (board[r * SIZE + c] !== EMPTY) continue
+      // 黑方有禁手：禁手点直接跳过（成五的点不算禁手，forbiddenReason 会放行）
+      if (mine === BLACK && forbiddenReason(board, r, c)) continue
       cells.push({
         r,
         c,

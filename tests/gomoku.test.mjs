@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {SIZE, EMPTY, BLACK, WHITE, createState, applyMove, undoLast, canUndo, applyUndo, checkWin, inBounds, stoneOf} from '../js/games/gomoku/logic.js'
+import {SIZE, EMPTY, BLACK, WHITE, createState, applyMove, undoLast, canUndo, applyUndo, checkWin, inBounds, stoneOf, forbiddenReason} from '../js/games/gomoku/logic.js'
+import {chooseMove} from '../js/games/gomoku/bot.js'
 
 test('初始状态：空棋盘、房主先行', () => {
   const state = createState()
@@ -178,4 +179,77 @@ test('先后手：默认房主先手；交换后客人先手并执黑', () => {
   const after = applyMove(good.state, 'host', 7, 8)
   assert.equal(after.ok, true)
   assert.equal(after.state.board[7 * SIZE + 8], WHITE)
+})
+
+/* ---------------- 禁手（黑方） ---------------- */
+
+/** 一张只有指定黑子的棋盘 */
+function boardWith(black = [], white = []) {
+  const board = new Array(SIZE * SIZE).fill(EMPTY)
+  for (const [r, c] of black) board[r * SIZE + c] = BLACK
+  for (const [r, c] of white) board[r * SIZE + c] = WHITE
+  return board
+}
+
+/** 轮到黑方（房主先手）下的局面 */
+function blackTurn(board) {
+  return {...createState(), board, turn: 'host', first: 'host', moves: 8}
+}
+
+test('禁手：普通落子不是禁手；白方永远没有禁手', () => {
+  assert.equal(forbiddenReason(boardWith(), 7, 7), '', '空盘随便下')
+  assert.equal(forbiddenReason(boardWith([[7, 5], [7, 6]]), 7, 7), '', '只有一个活三不算禁手')
+  assert.equal(forbiddenReason(boardWith([[7, 5], [7, 6], [5, 7], [6, 7]]), 7, 7, WHITE), '', '白方双三也允许')
+  assert.equal(forbiddenReason(boardWith(), 7, 7, WHITE), '')
+  assert.equal(forbiddenReason(boardWith([[7, 7]]), 7, 7), '', '已经有子的点不算禁手（由落子规则拒绝）')
+})
+
+test('禁手：长连（六子以上）', () => {
+  const board = boardWith([[7, 2], [7, 3], [7, 4], [7, 5], [7, 6]])
+  assert.match(forbiddenReason(board, 7, 7), /长连/)
+  const result = applyMove(blackTurn(board), 'host', 7, 7)
+  assert.equal(result.ok, false)
+  assert.match(result.error, /长连/)
+  assert.equal(result.state.board[7 * SIZE + 7], EMPTY, '被拒绝的落子不会改变棋盘')
+})
+
+test('禁手：双三（两个活三）', () => {
+  // 横、竖各一个活三：落 (7,7) 会同时造出两个
+  const board = boardWith([[7, 5], [7, 6], [5, 7], [6, 7]])
+  assert.match(forbiddenReason(board, 7, 7), /双三/)
+  assert.equal(applyMove(blackTurn(board), 'host', 7, 7).ok, false)
+})
+
+test('禁手：双四（两个四）', () => {
+  const board = boardWith([[7, 5], [7, 6], [7, 8], [5, 7], [6, 7], [8, 7]])
+  assert.match(forbiddenReason(board, 7, 7), /双四/)
+  assert.equal(applyMove(blackTurn(board), 'host', 7, 7).ok, false)
+})
+
+test('禁手：成五优先——同时成五和双三时不算禁手，而且直接获胜', () => {
+  const board = boardWith([[7, 4], [7, 5], [7, 6], [7, 8], [5, 7], [6, 7]])
+  assert.equal(forbiddenReason(board, 7, 7), '')
+  const result = applyMove(blackTurn(board), 'host', 7, 7)
+  assert.equal(result.ok, true)
+  assert.equal(result.state.winner, 'host')
+  assert.equal(result.state.winLine.length, 5)
+})
+
+test('禁手：白方下出六连不算禁手，直接获胜', () => {
+  const board = boardWith([], [[7, 2], [7, 3], [7, 4], [7, 5], [7, 6]])
+  const state = {...createState(), board, turn: 'guest', first: 'host', moves: 9}
+  const result = applyMove(state, 'guest', 7, 7)
+  assert.equal(result.ok, true)
+  assert.equal(result.state.winner, 'guest')
+  assert.ok(result.state.winLine.length >= 5)
+})
+
+test('禁手：人机执黑时不会选禁手点', () => {
+  const board = boardWith([[7, 5], [7, 6], [5, 7], [6, 7]], [[0, 0]])
+  const state = {...createState(), board, turn: 'host', first: 'host', moves: 5, winner: null}
+  for (let i = 0; i < 20; i++) {
+    const move = chooseMove(state, 'host', i % 2 ? 'hard' : 'normal', () => i / 20)
+    assert.ok(move, '应该给出一个落点')
+    assert.equal(forbiddenReason(board, move.r, move.c, BLACK), '', `人机不该下禁手点 (${move.r}, ${move.c})`)
+  }
 })

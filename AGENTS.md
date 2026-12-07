@@ -1,6 +1,6 @@
 # AGENTS.md
 
-双人小游戏合集（duo-games）：纯静态站 + WebRTC 点对点的双人对战（五子棋 / 桌面冰球 / 你画我猜 / 方块对战 / 贪吃蛇对战 / 记忆翻牌 / 反应力抢答 / 大便超人 / 坦克动荡）。无后端、无 npm 依赖、无构建框架；建房 → 发链接 → 对方准备 → 房主开始 → 结算 → 再来一局。带人机（房主本机的虚拟客人，可以单人练习），带先后手的游戏在准备阶段可以交换先后手。
+双人小游戏合集（duo-games）：纯静态站 + WebRTC 点对点的双人对战（五子棋 / 黑白棋 / 点格棋 / 桌面冰球 / 你画我猜 / 方块对战 / 贪吃蛇对战 / 记忆翻牌 / 反应力抢答 / 坦克动荡）。无后端、无 npm 依赖、无构建框架；建房 → 发链接 → 对方准备 → 房主开始 → 结算 → 再来一局。带人机（房主本机的虚拟客人，可以单人练习），带先后手的游戏在准备阶段可以交换先后手。
 
 ## Setup commands
 
@@ -56,15 +56,16 @@
 | 视图与启动 | `js/main.js` `js/core/router.js` `storage.js` | 大厅 / 房间 / 结算、启动流程 |
 | 聊天与表情 | `js/core/chat.js` + `css/games.css` 的 `.chat` 段 | 短语与表情表在文件顶部 |
 | 对局部件 | `js/core/gamekit.js` `ui.js` `audio.js` `fx.js` `haptics.js` `art.js` | 公共能力，改动要向后兼容 |
-| 五子棋 | `js/games/gomoku/*` + `tests/gomoku.test.mjs` | 含悔棋规则（每局 3 次、双方同意） |
+| 五子棋 | `js/games/gomoku/*` + `tests/gomoku.test.mjs` | 含悔棋规则（每局 3 次、双方同意）和黑方禁手（`forbiddenReason`：长连 / 双四 / 双三，成五优先；禁手点在棋盘上标红叉） |
 | 桌面冰球 | `js/games/airhockey/*` + `tests/airhockey.test.mjs` | 房主权威模拟 |
 | 你画我猜 | `js/games/drawguess/*` + `tests/drawguess.test.mjs` | 答案只发给需要的一方 |
 | 方块对战 | `js/games/blockbattle/*` + `tests/blockbattle.test.mjs` | 实时对战 + 垃圾行；人机自己维护一份棋盘，消行 / 顶出走 `garbage` / `topout` |
 | 贪吃蛇对战 | `js/games/snake/*` + `tests/snake.test.mjs` | 房主权威模拟；客人发方向（`snakein`），房主广播地图（`snakestate`） |
 | 记忆翻牌 | `js/games/memory/*` + `tests/memory.test.mjs` | 回合制、有先后手；牌面在权威状态里，客人发 `flip` |
+| 黑白棋 | `js/games/reversi/*` + `tests/reversi.test.mjs` | 回合制、有先后手；夹子翻转、无落点自动跳过；客人发 `reversi`；样式在 `css/reversi.css` |
+| 点格棋 | `js/games/dots/*` + `tests/dots.test.mjs` | 回合制、有先后手；补全格子后继续自己回合；客人发 `dots`；样式在 `css/dots.css` |
 | 反应力抢答 | `js/games/react/*` + `tests/react.test.mjs` | 按房主时钟亮灯；客人发 `buzz`，房主判定先后 |
-| 大便超人 | `js/games/fight/*` + `tests/fight.test.mjs` | 横版格斗，强制横屏；12 个招式在 `logic.js` 的 `SKILLS`，准备阶段各挑 3 个带上（`loadout.js` / `lobby.js`，走 `loadout` 动作同步），另有格挡 / 完美格挡 / 闪避 / 顿帧；皮肤在 `skins.js`（加皮肤只改这张表）；客人发 `fightin`（含技能槽和自带技能），房主广播 `fightstate`（含飞行物、冷却、护盾和格挡 / 闪避效果） |
-| 坦克动荡 | `js/games/tank/*` + `tests/tank.test.mjs` | 俯视角迷宫射击；迷宫按种子生成（`buildMaze`，左右对称、保证连通），快照只带种子；子弹撞墙反弹、会打到自己；客人发 `tankin`，房主广播 `tankstate` |
+| 坦克动荡 | `js/games/tank/*` + `tests/tank.test.mjs` | 俯视角迷宫射击；迷宫按种子生成（`buildMaze`，左右对称、保证连通），快照只带种子；子弹撞墙反弹、会打到自己；客人发 `tankin`，房主广播 `tankstate`；强制横屏 + 摇杆 |
 | 样式 | `css/*.css` | `games.css` 分段，各游戏只改自己那段 |
 | 第三方 | `vendor/**` | 不要动 |
 | 工具与部署辅助 | `tools/` `server/turn-worker.js` `package.json` | |
@@ -82,7 +83,7 @@
 
 ## Testing instructions
 
-- `node --test "tests/*.test.mjs"`（`node:test`，当前 192 项全过）。
+- `node --test "tests/*.test.mjs"`（`node:test`，当前 198 项全过）。
 - 新增或修改规则必须补单测；提交前全部测试通过。
 - 本机双端验证：同一浏览器开两个标签时，第二个标签的链接要加 `&identity=none`，否则会被当成房主。
 

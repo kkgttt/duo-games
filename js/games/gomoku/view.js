@@ -1,4 +1,4 @@
-import {SIZE, EMPTY, BLACK, stoneOf, inBounds} from './logic.js'
+import {SIZE, EMPTY, BLACK, stoneOf, inBounds, forbiddenReason} from './logic.js'
 import {fitCanvas} from '../../core/gamekit.js'
 
 // 棋盘绘制（Canvas 2D）。只负责画，不负责规则。
@@ -8,6 +8,7 @@ export function createBoardView(canvas) {
   let hover = null
   let anim = null
   let metrics = null
+  let forbidden = {key: '', cells: []} // 黑方禁手点（按局面缓存，不用每帧重算）
 
   function computeMetrics(w, h) {
     const size = Math.min(w, h)
@@ -166,6 +167,36 @@ export function createBoardView(canvas) {
       const [x, y] = cellCenter(ghost[0], ghost[1])
       const stone = stoneOf(state.turn, state.first)
       drawStone(ctx, x, y, radius, stone, pending ? 0.55 : 0.3)
+    }
+
+    // 黑方的禁手点：画一个小红叉，提醒这里不能下
+    if (!state.winner && stoneOf(state.turn, state.first) === BLACK) {
+      const key = state.moves + ':' + state.turn
+      if (forbidden.key !== key) {
+        const cells = []
+        for (let r = 0; r < SIZE; r++) {
+          for (let c = 0; c < SIZE; c++) {
+            if (state.board[r * SIZE + c] !== EMPTY) continue
+            if (forbiddenReason(state.board, r, c)) cells.push([r, c])
+          }
+        }
+        forbidden = {key, cells}
+      }
+      ctx.save()
+      ctx.strokeStyle = 'rgba(255,93,108,.9)'
+      ctx.lineWidth = Math.max(1.5, cell * 0.07)
+      ctx.lineCap = 'round'
+      const d = cell * 0.17
+      for (const [r, c] of forbidden.cells) {
+        const [x, y] = cellCenter(r, c)
+        ctx.beginPath()
+        ctx.moveTo(x - d, y - d)
+        ctx.lineTo(x + d, y + d)
+        ctx.moveTo(x + d, y - d)
+        ctx.lineTo(x - d, y + d)
+        ctx.stroke()
+      }
+      ctx.restore()
     }
 
     // 五连高亮（糖果渐变 + 呼吸光效）
