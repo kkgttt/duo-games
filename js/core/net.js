@@ -60,8 +60,6 @@ export const ACTION_NAMES = [
   'snakestate', // 贪吃蛇：房主广播整张地图快照
   'flip', // 记忆翻牌：翻一张牌
   'buzz', // 反应力抢答：拍一下
-  'tankin', // 坦克动荡：客人发按键状态
-  'tankstate', // 坦克动荡：房主广播对战快照
   'reversi', // 黑白棋：客人落子
   'dots', // 点格棋：客人连一条边
   'rematch', // 再来一局请求/答复

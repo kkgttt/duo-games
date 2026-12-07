@@ -5,17 +5,20 @@ import {
   MIN_WAIT_MS,
   MAX_WAIT_MS,
   GRACE_MS,
+  AUTO_NEXT_MS,
+  BOMB_CHANCE,
   createState,
+  pickKind,
   isGo,
   tick,
   buzz,
   noteFor
 } from '../js/games/react/logic.js'
-import {BOT_REACTION, planBuzz} from '../js/games/react/bot.js'
+import {BOT_REACTION, planBuzz, pressesBomb} from '../js/games/react/bot.js'
 
-/** 亮灯前的一局：现在 1000，灯在 1000 + MIN_WAIT_MS 亮 */
-function waiting(rng = () => 0) {
-  return createState({now: 1000, rng})
+/** 亮灯前的一局：现在 1000，灯在 1000 + MIN_WAIT_MS 亮；kind 不写就固定绿灯 */
+function waiting(rng = () => 0, kind = 'go') {
+  return createState({now: 1000, rng, kind})
 }
 
 function buzzOk(state, role, now, rng = () => 0) {
@@ -31,6 +34,7 @@ test('开局：处于等待，亮灯时间落在随机范围内', () => {
   const late = waiting(() => 0.999)
   assert.ok(late.goAt >= 1000 + MIN_WAIT_MS && late.goAt <= 1000 + MAX_WAIT_MS)
   assert.deepEqual(early.score, {host: 0, guest: 0})
+  assert.equal(early.kind, 'go')
 })
 
 test('时间没到不亮灯，到了才亮', () => {
@@ -124,7 +128,75 @@ test('buzz / tick 不修改传进去的状态', () => {
   assert.equal(JSON.stringify(state), snapshot)
 })
 
-/* ---------- 人机 ---------- */
+/* ---------------- 炸弹 ---------------- */
+
+test('炸弹：这一轮亮什么按概率随机，也可以指定', () => {
+  assert.equal(pickKind(() => 0), 'bomb')
+  assert.equal(pickKind(() => BOMB_CHANCE), 'go')
+  assert.equal(pickKind(() => 0.99), 'go')
+  assert.equal(createState({now: 0, rng: () => 0, kind: 'bomb'}).kind, 'bomb')
+  assert.equal(createState({now: 0, rng: () => 0, kind: 'go'}).kind, 'go')
+  assert.equal(createState({now: 0, rng: () => 0.99}).kind, 'go', '不指定就按概率')
+})
+
+test('炸弹：拍到扣 1 分（可以扣成负数），这一轮结束', () => {
+  const state = waiting(() => 0, 'bomb')
+  const lit = tick(state, state.goAt).state
+  const result = buzzOk(lit, 'host', lit.goAt + 200)
+  assert.equal(result.event, 'bomb')
+  assert.equal(result.state.score.host, -1, '0 分也会扣成 -1')
+  assert.equal(result.state.last.bomb, true)
+  assert.equal(result.state.last.role, 'host')
+  assert.equal(result.state.phase, 'wait')
+  assert.equal(result.state.round, 2)
+  assert.equal(result.state.winner, null, '拍到炸弹不会赢')
+  assert.ok(result.state.goAt > lit.goAt + 200)
+})
+
+test('炸弹：扣分后不会因为分数变高而直接赢；对方不受影响', () => {
+  const state = waiting(() => 0, 'bomb')
+  state.score = {host: WIN_SCORE, guest: 3}
+  const lit = tick(state, state.goAt).state
+  const result = buzzOk(lit, 'host', lit.goAt + 100)
+  assert.equal(result.event, 'bomb')
+  assert.equal(result.state.score.host, WIN_SCORE - 1)
+  assert.equal(result.state.score.guest, 3)
+  assert.equal(result.state.winner, null)
+})
+
+test('炸弹：灯没亮时拍仍然算抢跑（不是炸弹）', () => {
+  const state = waiting(() => 0, 'bomb')
+  const result = buzzOk(state, 'guest', state.goAt - 300)
+  assert.equal(result.event, 'early')
+  assert.equal(result.state.score.guest, 0)
+})
+
+test('超时：亮灯后一直没人拍，自动进入下一轮、分数不变', () => {
+  const state = waiting(() => 0, 'bomb')
+  const lit = tick(state, state.goAt).state
+  assert.equal(tick(lit, lit.goAt + AUTO_NEXT_MS - 1).changed, false, '还没到时间')
+  const next = tick(lit, lit.goAt + AUTO_NEXT_MS, () => 0)
+  assert.equal(next.changed, true)
+  assert.equal(next.state.phase, 'wait')
+  assert.equal(next.state.round, 2)
+  assert.deepEqual(next.state.score, {host: 0, guest: 0})
+  assert.equal(next.state.last.timeout, true)
+  assert.equal(next.state.last.role, null)
+  assert.ok(next.state.goAt > lit.goAt + AUTO_NEXT_MS)
+  // 下一轮亮什么重新随机
+  assert.equal(next.state.kind, 'bomb', 'rng 固定返回 0，所以还是炸弹')
+})
+
+test('超时：绿灯没人拍也会自动下一轮', () => {
+  const state = waiting(() => 0, 'go')
+  const lit = tick(state, state.goAt).state
+  const next = tick(lit, lit.goAt + AUTO_NEXT_MS + 10)
+  assert.equal(next.changed, true)
+  assert.equal(next.state.round, 2)
+  assert.equal(next.state.last.timeout, true)
+})
+
+/* ---------------- 人机 ---------------- */
 
 test('人机：反应时间落在难度范围内，困难档更快', () => {
   const state = waiting()
@@ -153,4 +225,12 @@ test('人机：已经过了亮灯时间就立刻拍', () => {
   const state = waiting()
   const plan = planBuzz(state, state.goAt + 5000, 'hard', () => 0.99)
   assert.equal(plan.delay, 0)
+})
+
+test('人机：看到炸弹大部分时候忍住不拍，困难档更稳', () => {
+  assert.equal(pressesBomb('normal', () => 0), true)
+  assert.equal(pressesBomb('normal', () => 0.99), false)
+  assert.equal(pressesBomb('hard', () => 0.01), true)
+  assert.equal(pressesBomb('hard', () => 0.5), false)
+  assert.ok(BOT_REACTION.hard.bomb < BOT_REACTION.normal.bomb, '困难档更少拍错')
 })
