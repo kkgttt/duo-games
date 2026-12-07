@@ -12,7 +12,7 @@ export function mount(container, ctx) {
   const hud = createHud(ctx)
   const wrap = el('div', {class: 'stage'}, el('div', {class: 'react-wrap'}))
   const view = createReactView(wrap.firstChild, {onTap: () => tap()})
-  const tip = el('div', {class: 'tiny muted react-tip'}, '灯变绿再拍；提前拍算抢跑，扣 1 分')
+  const tip = el('div', {class: 'tiny muted react-tip'}, '灯变绿再拍，得 1 分；亮出炸弹别拍，拍到扣 1 分；提前拍算抢跑扣 1 分；一直没人拍会自动下一题')
   container.append(hud.node, wrap, tip)
 
   const myRole = ctx.role
@@ -35,7 +35,8 @@ export function mount(container, ctx) {
       return hud.setTurn(state.winner === myRole ? '你赢了' : '你输了', state.winner === myRole)
     }
     const go = isGo(state, ctx.now())
-    hud.setTurn(go ? '拍！' : '等待…', go)
+    const bomb = go && state.kind === 'bomb'
+    hud.setTurn(bomb ? '别拍！' : go ? '拍！' : '等待…', go && !bomb)
   }
 
   async function hostBuzz(role) {
@@ -56,6 +57,8 @@ export function mount(container, ctx) {
   function eventOf(prev, next) {
     if (!prev || prev.seq === next.seq) return ''
     if (next.winner) return 'over'
+    if (next.last?.timeout) return 'timeout'
+    if (next.last?.bomb) return 'bomb'
     if (next.phase === 'go') return 'go'
     if (next.last?.early) return 'early'
     return 'win'
@@ -85,6 +88,11 @@ export function mount(container, ctx) {
       } else if (event === 'early') {
         ctx.audio.play('wrong')
         ctx.haptics.buzz([20, 30, 20])
+      } else if (event === 'bomb') {
+        ctx.audio.play('goal')
+        ctx.haptics.buzz([50, 40, 80])
+      } else if (event === 'timeout') {
+        ctx.audio.play('wall')
       } else if (event === 'win') {
         ctx.audio.play('correct')
         ctx.haptics.buzz(14)

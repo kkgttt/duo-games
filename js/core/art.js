@@ -221,32 +221,6 @@ export const ART = {
     </linearGradient>`
   ),
 
-  tank: svg(
-    `
-    <rect width="320" height="200" fill="url(#bgTank)"/>
-    <circle cx="250" cy="40" r="90" fill="url(#glow)"/>
-    <rect x="34" y="28" width="252" height="144" rx="26" fill="#e9eef5" stroke="rgba(255,255,255,.5)" stroke-width="2"/>
-    <g fill="#3b4560">
-      <rect x="52" y="46" width="34" height="34" rx="8"/>
-      <rect x="120" y="46" width="34" height="34" rx="8"/>
-      <rect x="188" y="46" width="34" height="34" rx="8"/>
-      <rect x="86" y="96" width="34" height="34" rx="8"/>
-      <rect x="154" y="96" width="34" height="34" rx="8"/>
-      <rect x="222" y="96" width="34" height="34" rx="8"/>
-    </g>
-    <rect x="60" y="128" width="44" height="28" rx="8" fill="#3b82f6"/>
-    <rect x="88" y="137" width="30" height="10" rx="4" fill="#111827"/>
-    <rect x="208" y="60" width="44" height="28" rx="8" fill="#f59e0b"/>
-    <rect x="186" y="69" width="30" height="10" rx="4" fill="#111827"/>
-    <path d="M126 142 L196 92 L182 62" stroke="#fbbf24" stroke-width="4" stroke-linecap="round" stroke-dasharray="2 9" fill="none"/>
-    ${sparkle(276, 150, 8, '#ffcb5c')}
-    ${sparkle(44, 40, 6, '#2fdcff', 0.8)}
-  `,
-    `<linearGradient id="bgTank" x1="0" y1="0" x2="1" y2="1">
-      <stop offset="0" stop-color="#1f2a5c"/><stop offset="1" stop-color="#0f3b4a"/>
-    </linearGradient>`
-  ),
-
   reversi: svg(
     `
     <rect width="320" height="200" fill="url(#bgReversi)"/>

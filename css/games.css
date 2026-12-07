@@ -410,6 +410,13 @@
   box-shadow: 0 0 46px rgba(69, 227, 160, 0.75), var(--shadow);
 }
 
+/* 亮出来的是炸弹：整块变红，提示别拍 */
+.react-pad.is-bomb {
+  background: radial-gradient(circle at 50% 35%, #ff9a8a 0%, #e0352f 60%, #8f1512 100%);
+  color: #2a0503;
+  box-shadow: 0 0 46px rgba(255, 93, 108, 0.8), var(--shadow);
+}
+
 .react-pad.is-over {
   opacity: 0.6;
   cursor: default;
@@ -419,6 +426,97 @@
   transform: scale(0.94);
 }
 
+/* 拍到炸弹：按钮抖一下（只用 transform） */
+.react-pad.is-shaking {
+  animation: shake 320ms var(--ease-out);
+}
+
+/* 爆炸特效：盖在按钮上的一层，平时不可见 */
+.react-boom {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 50%;
+  overflow: visible;
+  pointer-events: none;
+  opacity: 0;
+}
+
+.react-boom.is-active {
+  opacity: 1;
+}
+
+.react-boom__flash {
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  border-radius: 50%;
+  background: radial-gradient(circle, rgba(255, 255, 255, 0.95) 0%, rgba(255, 190, 70, 0.85) 42%, rgba(255, 90, 60, 0) 72%);
+  opacity: 0;
+  transform: scale(0.3);
+}
+
+.react-boom.is-active .react-boom__flash {
+  animation: react-boom-flash 620ms var(--ease-out) both;
+}
+
+.react-boom__shard {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 12px;
+  height: 12px;
+  margin: -6px 0 0 -6px;
+  border-radius: 3px;
+  background: #ffb347;
+  opacity: 0;
+}
+
+.react-boom__shard:nth-child(3n) {
+  background: #ff6b4a;
+}
+
+.react-boom__shard:nth-child(3n + 1) {
+  background: #fff3b0;
+}
+
+.react-boom.is-active .react-boom__shard {
+  animation: react-boom-shard 700ms var(--ease-out) both;
+}
+
+@keyframes react-boom-flash {
+  0% {
+    opacity: 0;
+    transform: scale(0.3);
+  }
+
+  25% {
+    opacity: 1;
+    transform: scale(1.15);
+  }
+
+  100% {
+    opacity: 0;
+    transform: scale(1.55);
+  }
+}
+
+@keyframes react-boom-shard {
+  0% {
+    opacity: 1;
+    transform: rotate(var(--a)) translateY(0) scale(1);
+  }
+
+  100% {
+    opacity: 0;
+    transform: rotate(var(--a)) translateY(calc(var(--d) * -1px)) scale(0.4);
+  }
+}
+
 .react-pad__last {
   min-height: 1.5em;
   font-size: 14px;
@@ -426,179 +524,6 @@
 }
 
 .react-tip {
-  text-align: center;
-}
-
-/* 强制横屏：手机竖着拿时盖住整个对局 */
-.rotate-hint {
-  position: fixed;
-  top: 0;
-  right: 0;
-  bottom: 0;
-  left: 0;
-  z-index: 60;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 10px;
-  padding: 24px;
-  background: rgba(11, 16, 36, 0.97);
-  text-align: center;
-}
-
-.rotate-hint__icon {
-  font-size: 56px;
-  animation: rotate-tip 1.6s ease-in-out infinite;
-}
-
-.rotate-hint__text {
-  font-size: 20px;
-  font-weight: 800;
-}
-
-@keyframes rotate-tip {
-  0%,
-  100% {
-    transform: rotate(0deg);
-  }
-
-  50% {
-    transform: rotate(-90deg);
-  }
-}
-
-/* 坦克动荡：俯视角迷宫，15:9 的舞台（用 padding-top 撑比例，不依赖 aspect-ratio） */
-.tank-wrap {
-  position: relative;
-  width: min(100%, calc(64vh * 100 / 60));
-}
-
-.tank-wrap::before {
-  content: '';
-  display: block;
-  padding-top: 60%;
-}
-
-.tank-wrap canvas {
-  position: absolute;
-  top: 0;
-  left: 0;
-  width: 100%;
-  height: 100%;
-}
-
-/* 舞台 + 两侧操作区；横屏矮屏（.is-wide）时摇杆在左、开炮在右，把高度让给舞台 */
-.tank-row {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 0;
-}
-
-.tank-side {
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-}
-
-.tank-side:empty {
-  display: none;
-}
-
-.tank-row.is-wide {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  height: 100%;
-}
-
-.game.is-wide .tank-tip {
-  display: none;
-}
-
-.tank-controls {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding-top: 8px;
-}
-
-.tank-controls[hidden] {
-  display: none;
-}
-
-/* 摇杆：圆形底盘 + 一个跟着手指走的圆钮（只用 transform 移动） */
-.tank-stick {
-  position: relative;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 118px;
-  height: 118px;
-  border-radius: 50%;
-  border: 1px solid var(--line-strong);
-  background: radial-gradient(circle at 50% 45%, rgba(108, 123, 255, 0.22), rgba(20, 26, 52, 0.9));
-  box-shadow: var(--shadow-sm);
-  touch-action: none;
-  user-select: none;
-  -webkit-user-select: none;
-  cursor: grab;
-}
-
-.tank-stick.is-active {
-  cursor: grabbing;
-  border-color: var(--brand-2);
-}
-
-.tank-stick__knob {
-  width: 52px;
-  height: 52px;
-  border-radius: 50%;
-  background: linear-gradient(180deg, #8f9bff, #5563e8);
-  box-shadow: 0 4px 12px rgba(3, 6, 20, 0.5);
-  pointer-events: none;
-}
-
-.tank-stick__hint {
-  position: absolute;
-  bottom: -18px;
-  left: 0;
-  right: 0;
-  text-align: center;
-  font-size: 11px;
-  color: var(--text-mute);
-  pointer-events: none;
-}
-
-.tank-fire {
-  flex: none;
-  min-width: 92px;
-  min-height: 92px;
-  border-radius: 50%;
-  font-size: 17px;
-}
-
-.tank-row.is-wide .tank-stick {
-  width: 112px;
-  height: 112px;
-}
-
-.tank-row.is-wide .tank-stick__knob {
-  width: 48px;
-  height: 48px;
-}
-
-.tank-row.is-wide .tank-fire {
-  min-width: 84px;
-  min-height: 84px;
-}
-
-.tank-tip {
   text-align: center;
 }
 

@@ -1,6 +1,6 @@
 # AGENTS.md
 
-双人小游戏合集（duo-games）：纯静态站 + WebRTC 点对点的双人对战（五子棋 / 黑白棋 / 点格棋 / 桌面冰球 / 你画我猜 / 方块对战 / 贪吃蛇对战 / 记忆翻牌 / 反应力抢答 / 坦克动荡）。无后端、无 npm 依赖、无构建框架；建房 → 发链接 → 对方准备 → 房主开始 → 结算 → 再来一局。带人机（房主本机的虚拟客人，可以单人练习），带先后手的游戏在准备阶段可以交换先后手。
+双人小游戏合集（duo-games）：纯静态站 + WebRTC 点对点的双人对战（五子棋 / 黑白棋 / 点格棋 / 桌面冰球 / 你画我猜 / 方块对战 / 贪吃蛇对战 / 记忆翻牌 / 反应力抢答）。无后端、无 npm 依赖、无构建框架；建房 → 发链接 → 对方准备 → 房主开始 → 结算 → 再来一局。带人机（房主本机的虚拟客人，可以单人练习），带先后手的游戏在准备阶段可以交换先后手。
 
 ## Setup commands
 
@@ -64,8 +64,7 @@
 | 记忆翻牌 | `js/games/memory/*` + `tests/memory.test.mjs` | 回合制、有先后手；牌面在权威状态里，客人发 `flip` |
 | 黑白棋 | `js/games/reversi/*` + `tests/reversi.test.mjs` | 回合制、有先后手；夹子翻转、无落点自动跳过；客人发 `reversi`；样式在 `css/reversi.css` |
 | 点格棋 | `js/games/dots/*` + `tests/dots.test.mjs` | 回合制、有先后手；补全格子后继续自己回合；客人发 `dots`；样式在 `css/dots.css` |
-| 反应力抢答 | `js/games/react/*` + `tests/react.test.mjs` | 按房主时钟亮灯；客人发 `buzz`，房主判定先后 |
-| 坦克动荡 | `js/games/tank/*` + `tests/tank.test.mjs` | 俯视角迷宫射击；迷宫按种子生成（`buildMaze`，左右对称、保证连通），快照只带种子；子弹撞墙反弹、会打到自己；客人发 `tankin`，房主广播 `tankstate`；强制横屏 + 摇杆 |
+| 反应力抢答 | `js/games/react/*` + `tests/react.test.mjs` | 按房主时钟亮灯；每轮随机亮绿灯或炸弹（`kind`，`BOMB_CHANCE`）：绿灯先拍者 +1，炸弹先拍者 -1；亮灯后 `AUTO_NEXT_MS` 没人拍自动下一轮；客人发 `buzz`，房主判定先后 |
 | 样式 | `css/*.css` | `games.css` 分段，各游戏只改自己那段 |
 | 第三方 | `vendor/**` | 不要动 |
 | 工具与部署辅助 | `tools/` `server/turn-worker.js` `package.json` | |
@@ -83,7 +82,7 @@
 
 ## Testing instructions
 
-- `node --test "tests/*.test.mjs"`（`node:test`，当前 198 项全过）。
+- `node --test "tests/*.test.mjs"`（`node:test`，当前 205 项全过）。
 - 新增或修改规则必须补单测；提交前全部测试通过。
 - 本机双端验证：同一浏览器开两个标签时，第二个标签的链接要加 `&identity=none`，否则会被当成房主。
 
