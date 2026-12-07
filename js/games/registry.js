@@ -1,7 +1,4 @@
 // 游戏注册表：大厅卡片与房间内切换都用它
-import {fightLobbyPanel} from './fight/lobby.js'
-import {pickBotLoadout} from './fight/loadout.js'
-
 export const GAMES = {
   gomoku: {
     id: 'gomoku',
@@ -12,6 +9,26 @@ export const GAMES = {
     hasBot: true, // 有人机（js/games/gomoku/bot.js）
     hasFirstMover: true, // 有先后手（准备阶段可交换）
     load: () => import('./gomoku/index.js')
+  },
+  reversi: {
+    id: 'reversi',
+    name: '黑白棋',
+    desc: '夹住对方的棋子就翻成自己的，棋子多者胜',
+    tag: '回合制',
+    matchTarget: 2,
+    hasBot: true, // 有人机（js/games/reversi/bot.js）
+    hasFirstMover: true, // 有先后手（准备阶段可交换）
+    load: () => import('./reversi/index.js')
+  },
+  dots: {
+    id: 'dots',
+    name: '点格棋',
+    desc: '轮流连线围格子，围到的格子归自己，格子多者胜',
+    tag: '回合制',
+    matchTarget: 2,
+    hasBot: true, // 有人机（js/games/dots/bot.js）
+    hasFirstMover: true, // 有先后手（准备阶段可交换）
+    load: () => import('./dots/index.js')
   },
   airhockey: {
     id: 'airhockey',
@@ -67,17 +84,6 @@ export const GAMES = {
     matchTarget: 2,
     hasBot: true, // 有人机（js/games/react/bot.js）
     load: () => import('./react/index.js')
-  },
-  fight: {
-    id: 'fight',
-    name: '大便超人',
-    desc: '横版格斗：走、跳、拳脚、格挡闪避，上场前自己挑 3 个招式带',
-    tag: '格斗',
-    matchTarget: 2,
-    hasBot: true, // 有人机（js/games/fight/bot.js）
-    lobbyPanel: fightLobbyPanel, // 准备阶段：挑 3 个技能（js/games/fight/lobby.js）
-    botLoadout: () => pickBotLoadout(), // 人机自己挑 3 个
-    load: () => import('./fight/index.js')
   },
   tank: {
     id: 'tank',

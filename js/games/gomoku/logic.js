@@ -35,15 +35,16 @@ export function cellAt(board, r, c) {
   return board[r * SIZE + c]
 }
 
-/** 以 (r,c) 为中心检查是否五连，返回连珠坐标（按方向顺序）或 null */
+const DIRS = [
+  [0, 1],
+  [1, 0],
+  [1, 1],
+  [1, -1]
+]
+
+/** 以 (r,c) 为中心检查是否五连，返回连珠坐标（按方向顺序）或 null。黑方必须正好五子（长连是禁手），白方五子以上都算 */
 export function checkWin(board, r, c, stone) {
-  const dirs = [
-    [0, 1],
-    [1, 0],
-    [1, 1],
-    [1, -1]
-  ]
-  for (const [dr, dc] of dirs) {
+  for (const [dr, dc] of DIRS) {
     const back = []
     const fwd = []
     for (const sign of [-1, 1]) {
@@ -57,9 +58,94 @@ export function checkWin(board, r, c, stone) {
       }
     }
     const line = [...back.reverse(), [r, c], ...fwd]
-    if (line.length >= 5) return line
+    if (stone === BLACK ? line.length === 5 : line.length >= 5) return line
   }
   return null
+}
+
+/* ---------------- 禁手（黑方） ---------------- */
+// 规则：黑方（先手）不能下出「长连」（六子以上）、「双四」、「双三」；白方没有禁手。
+// 成五优先：一步棋如果同时成五，就不算禁手。
+
+// 前后各取 5 格：够数出「六子以上」的长连（取 4 格会把六连截成五连，误判成成五）
+const REACH = 5
+const CENTER = REACH
+
+/** 取以 (r,c) 为中心、沿某个方向前后各 REACH 格的线；出界记 -1 */
+function lineAt(board, r, c, dr, dc) {
+  const cells = []
+  for (let i = -REACH; i <= REACH; i++) {
+    const nr = r + dr * i
+    const nc = c + dc * i
+    cells.push(inBounds(nr, nc) ? board[nr * SIZE + nc] : -1)
+  }
+  return cells
+}
+
+const val = (cells, center, extra, stone, i) => (i === center || i === extra ? stone : cells[i])
+
+/** 从 center 往两边数连续同色（center 和 extra 都当作 stone） */
+function runLen(cells, center, stone, extra = -1) {
+  let len = 1
+  for (let i = center - 1; i >= 0 && val(cells, center, extra, stone, i) === stone; i--) len += 1
+  for (let i = center + 1; i < cells.length && val(cells, center, extra, stone, i) === stone; i++) len += 1
+  return len
+}
+
+/** 这条线上两端是不是空的 */
+function openEnds(cells, center, stone, extra = -1) {
+  let l = center - 1
+  while (l >= 0 && val(cells, center, extra, stone, l) === stone) l -= 1
+  let rr = center + 1
+  while (rr < cells.length && val(cells, center, extra, stone, rr) === stone) rr += 1
+  return (l >= 0 && val(cells, center, extra, stone, l) === EMPTY ? 1 : 0) + (rr < cells.length && val(cells, center, extra, stone, rr) === EMPTY ? 1 : 0)
+}
+
+/** 这条线上有没有「四」：存在一个空点，在那里补一子就能成五 */
+function hasFour(cells, center, stone) {
+  for (let e = 0; e < cells.length; e++) {
+    if (e === center || cells[e] !== EMPTY) continue
+    if (runLen(cells, center, stone, e) >= 5) return true
+  }
+  return false
+}
+
+/** 这条线上有没有「活三」：存在一个空点，在那里补一子就变成两端都空的四 */
+function hasOpenThree(cells, center, stone) {
+  for (let e = 0; e < cells.length; e++) {
+    if (e === center || cells[e] !== EMPTY) continue
+    if (runLen(cells, center, stone, e) !== 4) continue
+    if (openEnds(cells, center, stone, e) === 2) return true
+  }
+  return false
+}
+
+/**
+ * 黑方在 (r,c) 落子是不是禁手。不是禁手返回空字符串，是就返回原因（给界面提示用）。
+ * 白方永远返回空字符串。成五不算禁手。
+ */
+export function forbiddenReason(board, r, c, stone = BLACK) {
+  if (stone !== BLACK) return ''
+  if (!inBounds(r, c) || cellAt(board, r, c) !== EMPTY) return ''
+  let five = false
+  let overline = false
+  let fours = 0
+  let threes = 0
+  for (const [dr, dc] of DIRS) {
+    const cells = lineAt(board, r, c, dr, dc)
+    const len = runLen(cells, CENTER, BLACK)
+    if (len >= 6) overline = true
+    else if (len === 5) five = true
+    else {
+      if (hasFour(cells, CENTER, BLACK)) fours += 1
+      if (hasOpenThree(cells, CENTER, BLACK)) threes += 1
+    }
+  }
+  if (five) return ''
+  if (overline) return '禁手：长连（六子以上）'
+  if (fours >= 2) return '禁手：双四'
+  if (threes >= 2) return '禁手：双三'
+  return ''
 }
 
 /**
@@ -73,6 +159,10 @@ export function applyMove(state, role, r, c) {
   if (cellAt(state.board, r, c) !== EMPTY) return {ok: false, state, error: '这里已经有棋子了'}
 
   const stone = stoneOf(role, state.first)
+  if (stone === BLACK) {
+    const reason = forbiddenReason(state.board, r, c, BLACK)
+    if (reason) return {ok: false, state, error: reason}
+  }
   const board = state.board.slice()
   board[r * SIZE + c] = stone
   const line = checkWin(board, r, c, stone)

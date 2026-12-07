@@ -780,9 +780,6 @@ function renderRoom(st) {
       )
     : null
 
-  // 这款游戏在准备阶段有自己的面板（比如大便超人挑 3 个技能）
-  const lobbyPanel = st.phase === 'lobby' ? game.lobbyPanel?.({session, st, audio}) : null
-
   setView(
     'room',
     () =>
@@ -844,7 +841,6 @@ function renderRoom(st) {
             el('div', null, el('div', {class: 'score__num'}, st.scores.guest), el('div', {class: 'score__label'}, '客人胜'))
           )
         ),
-        lobbyPanel,
         switcher
       ),
     {force: true}
