@@ -1,7 +1,8 @@
-import {NetRoom, ACTION_NAMES, STRATEGIES} from './net.js'
+import {NetRoom, ACTION_NAMES, STRATEGIES, LOOPBACK_PREVIEW} from './net.js'
 import {refreshTurnConfig, getTurnStatus, getTurnExpiry, maybeRenewTurn, applyTurnServers} from './turn.js'
 import {BOT_LEVELS, BOT_PROFILE, createBotId, createBotStore} from './bot.js'
 import {store} from './storage.js'
+import {LEVELS as BRIDGE_LEVELS} from '../games/starbridge/logic.js'
 import {GAMES, isGameId} from '../games/registry.js'
 import {audio} from './audio.js'
 import {fx} from './fx.js'
@@ -78,7 +79,7 @@ export class Session {
 
   /** TURN 凭证该续期时提前续期，并把新凭证（含过期时间）发给对端 */
   async tickTurn() {
-    if (!this.otherId || this.bot) return
+    if (LOOPBACK_PREVIEW || !this.otherId || this.bot) return
     try {
       const servers = await maybeRenewTurn(this.net.room)
       if (servers && servers.length) {
@@ -119,6 +120,7 @@ export class Session {
         v: 1,
         phase: 'lobby',
         game: gameId,
+        coopLevel: 0,
         round: 1,
         scores: {host: 0, guest: 0},
         hostId: net.selfId,
@@ -222,7 +224,7 @@ export class Session {
 
   /** 房主添加人机：占客人座位、自动准备；真实朋友进来时会自动让位 */
   addBot({level = 'normal'} = {}) {
-    if (!this.isHost) return false
+    if (!this.isHost || !GAMES[this.state?.game]?.hasBot) return false
     if (this.bot) return true
     if (this.hasRealPeer()) {
       toast('房间里已经有人了，不能再加人机')
@@ -557,7 +559,7 @@ export class Session {
         toast('与对方的连接不太稳定，正在尝试恢复…', 'bad')
         return
       }
-      if (!this.turnRetryDone) {
+      if (!LOOPBACK_PREVIEW && !this.turnRetryDone) {
         // 还没连上任何人：如果之前没取到 TURN 凭证，立刻重取一次，带着中继重新进房间
         this.turnRetryDone = true
         const turn = getTurnStatus()
@@ -735,10 +737,12 @@ export class Session {
     if (!this.isHost || !isGameId(gameId)) return
     const st = this.state
     if (st && st.phase !== 'lobby') return
+    if (this.bot && !GAMES[gameId].hasBot) this.removeBot({silent: true})
     await this.net.gameState.set(null)
     await this.net.roomState.set((p) => ({
       ...p,
       game: gameId,
+      coopLevel: 0,
       phase: 'lobby',
       round: 1,
       scores: {host: 0, guest: 0},
@@ -756,6 +760,11 @@ export class Session {
     if (!this.isHost) return
     const st = this.state
     if (!st || (st.phase !== 'playing' && st.phase !== 'countdown')) return
+    if (GAMES[st.game]?.cooperative) {
+      if (!['team-win', 'team-loss'].includes(winner)) return
+      await this.net.roomState.set(p => ({...p, phase:'roundEnd', winner, note, endedAt:Date.now()}))
+      return
+    }
     const scores = {host: st.scores.host, guest: st.scores.guest}
     if (winner === 'host' || winner === 'guest') scores[winner] += 1
     const target = st.matchTarget || 2
@@ -766,10 +775,14 @@ export class Session {
   async confirmRematch() {
     if (!this.isHost) return
     const st = this.state
-    if (!st) return
+    if (!st || !['roundEnd','matchEnd'].includes(st.phase)) return
     this.pendingRematch = false
     await this.net.gameState.set(null)
-    if (st.phase === 'matchEnd') {
+    if (GAMES[st.game]?.cooperative) {
+      const level = st.coopLevel || 0
+      const coopLevel = st.winner === 'team-win' ? (level + 1) % BRIDGE_LEVELS.length : level
+      await this.net.roomState.set(p => ({...p, coopLevel, phase:'lobby', round:p.round+1, winner:null, note:''}))
+    } else if (st.phase === 'matchEnd') {
       await this.net.roomState.set((p) => ({
         ...p,
         phase: 'lobby',

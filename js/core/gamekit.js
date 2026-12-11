@@ -28,14 +28,16 @@ export function fitCanvas(canvas) {
  * box      用来量可用宽高的容器，默认是 wrap 的父元素
  * 返回 destroy 函数。
  */
-export function fitBox(wrap, {ratio = 1, reserve = 0, min = 120, box = wrap.parentElement} = {}) {
+export function fitBox(wrap, {ratio = 1, reserve = 0, min = 120, box = wrap.parentElement, onResize} = {}) {
   if (!box) return () => {}
   const apply = () => {
     const taken = typeof reserve === 'function' ? reserve() : reserve
     const w = box.clientWidth - taken
     const h = box.clientHeight
     if (w <= 0 || h <= 0) return
-    wrap.style.width = Math.max(min, Math.floor(Math.min(w, h / ratio))) + 'px'
+    const available = Math.min(w, h / ratio)
+    wrap.style.width = Math.min(available, Math.max(min, Math.floor(available))) + 'px'
+    if (onResize) onResize()
   }
   apply()
   window.addEventListener('resize', apply)
@@ -128,6 +130,10 @@ export function createHud(ctx) {
     setScore(mine, theirs) {
       meScore.textContent = String(mine)
       otherScore.textContent = String(theirs)
+    },
+    setRoleScores(scores) {
+      const other = ctx.role === 'guest' ? 'host' : 'guest'
+      this.setScore(scores?.[ctx.role] ?? 0, scores?.[other] ?? 0)
     },
     setLabel(text) {
       label.textContent = text

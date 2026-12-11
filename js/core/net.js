@@ -8,7 +8,9 @@ import {resolveTurnConfig} from './turn.js'
 export const APP_ID = `duo-games.${location.hostname || 'local'}`
 
 // 信令策略：国内移动网络下公共 Nostr 中继经常连不上，所以准备了三套可以轮换的公共中继
-export const STRATEGIES = ['nostr', 'torrent', 'mqtt']
+export const LOOPBACK_PREVIEW = Boolean(globalThis.window?.__duoPreviewRelay &&
+  ['localhost', '127.0.0.1', '[::1]'].includes(location.hostname))
+export const STRATEGIES = globalThis.window?.__duoPreviewRelay ? ['nostr'] : ['nostr', 'torrent', 'mqtt']
 export const STRATEGY_LABEL = {
   nostr: 'Nostr 中继',
   torrent: 'BitTorrent trackers',
@@ -44,6 +46,8 @@ async function loadMqttJoin() {
 
 // 所有瞬时事件通道（1–32 字节）
 export const ACTION_NAMES = [
+  'bridgeturn', // 一名桥手旋转自己的桥片
+  'ringthrow', // 投环的本地角度和力度
   'move', // 五子棋：客人落子
   'undo', // 五子棋：悔棋请求/答复
   'ink', // 你画我猜：笔画
@@ -126,10 +130,18 @@ export class NetRoom {
       // 多连几个公共中继：单个中继经常连不上
       relayConfig: {redundancy: 8, warnOnRelayFailure: false}
     }
+    if (window.__duoPreviewRelay) {
+      const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
+      config.relayConfig.urls = [protocol + '//' + location.host + '/__preview/signal']
+    }
     if (identity) config.identity = identity
     // TURN 中继：直连打不通时自动改走中继（没配置就跳过）
-    const turn = await resolveTurnConfig()
-    if (turn.length) config.turnConfig = turn
+    if (LOOPBACK_PREVIEW) {
+      config.rtcConfig = {iceServers: []}
+    } else {
+      const turn = await resolveTurnConfig()
+      if (turn.length) config.turnConfig = turn
+    }
     const join = this.strategy === 'mqtt' ? await loadMqttJoin() : JOIN[this.strategy]
     const roomId = this.self?.roomId || this.params.roomId || this.params.baseCode
     return mode === 'host'

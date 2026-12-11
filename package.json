@@ -6,6 +6,7 @@
   "description": "双人小游戏合集：建房、分享链接、准备后开始（静态站 + WebRTC P2P）",
   "scripts": {
     "build": "node tools/build.mjs",
+    "pages:build": "node tools/pages/build.mjs",
     "start": "node tools/serve.mjs",
     "test": "node --test \"tests/*.test.mjs\""
   },

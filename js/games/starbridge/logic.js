@@ -1,0 +1,90 @@
+const N = 1,
+  E = 2,
+  S = 4,
+  W = 8
+const DIRS = [
+  [N, -1, 0, S],
+  [E, 0, 1, W],
+  [S, 1, 0, N],
+  [W, 0, -1, E]
+]
+
+// 每条手绘路线列出桥片、两端朝向，以及各片顺时针到达解法的步数。
+const charts = [
+  ['浅湾初航', [10, 11, 6, 7, 8, 13, 14], W, E, [1, 1, 0, 1, 2, 0, 0]],
+  ['月牙港', [20, 15, 16, 17, 12, 7, 8, 3, 4], S, E, [1, 2, 1, 0, 1, 1, 2, 0, 1]],
+  ['双灯海峡', [5, 6, 11, 16, 17, 12, 13, 8, 9], W, E, [0, 2, 1, 1, 3, 1, 2, 1, 1]]
+]
+
+function towards(from, to) {
+  return {'-5': N, 1: E, 5: S, '-1': W}[to - from]
+}
+
+export function rotate(mask, times = 1) {
+  for (let i = 0; i < (times + 4) % 4; i++) mask = ((mask << 1) & 15) | (mask >> 3)
+  return mask
+}
+
+export const LEVELS = charts.map(([name, path, entry, exit, offsets]) => {
+  const cells = Array(25).fill(null)
+  path.forEach((cell, i) => {
+    const goal =
+      (i ? towards(cell, path[i - 1]) : entry) | (i + 1 < path.length ? towards(cell, path[i + 1]) : exit)
+    cells[cell] = {role: i % 2 ? 'guest' : 'host', mask: rotate(goal, -offsets[i]), goal}
+  })
+  return {
+    name,
+    cells,
+    start: path[0],
+    end: path[path.length - 1],
+    entry,
+    exit,
+    budget: offsets.reduce((sum, n) => sum + n, 0) + 3
+  }
+})
+
+export function createState(level = 0, roundId = 0) {
+  level = Number.isInteger(level) && LEVELS[level] ? level : 0
+  return {t: 'starbridge', roundId, level, turns: Array(25).fill(0), left: LEVELS[level].budget, result: null}
+}
+
+export function maskAt(state, i) {
+  const cell = LEVELS[state.level].cells[i]
+  return cell ? rotate(cell.mask, state.turns[i] % 4) : 0
+}
+
+export function litCells(state) {
+  const map = LEVELS[state.level]
+  const lit = new Set()
+  if (!(maskAt(state, map.start) & map.entry)) return lit
+  const queue = [map.start]
+  lit.add(map.start)
+  for (let k = 0; k < queue.length; k++) {
+    const i = queue[k]
+    for (const [bit, dr, dc, back] of DIRS) {
+      const row = Math.floor(i / 5) + dr,
+        col = (i % 5) + dc
+      if (row < 0 || row > 4 || col < 0 || col > 4 || !(maskAt(state, i) & bit)) continue
+      const next = row * 5 + col
+      if (!lit.has(next) && maskAt(state, next) & back) {
+        lit.add(next)
+        queue.push(next)
+      }
+    }
+  }
+  return lit
+}
+
+export function applyTurn(state, role, move) {
+  if (!state || state.t !== 'starbridge' || state.result || !move || move.roundId !== state.roundId)
+    return state
+  const {i, version} = move
+  const map = LEVELS[state.level]
+  if (!Number.isInteger(i) || map.cells[i]?.role !== role || state.turns[i] !== version) return state
+  const turns = state.turns.slice()
+  turns[i]++
+  const next = {...state, turns, left: state.left - 1}
+  if (litCells(next).has(map.end) && maskAt(next, map.end) & map.exit) next.result = 'team-win'
+  else if (!next.left) next.result = 'team-loss'
+  return next
+}

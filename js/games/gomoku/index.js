@@ -21,7 +21,7 @@ export function mount(container, ctx) {
 
   const view = createBoardView(canvas)
   // 棋盘按舞台实际宽高取小的一边，矮屏（横屏手机、桌面窗口）下不压住比分条
-  const fit = fitBox(board, {ratio: 1})
+  const releaseSizing = fitBox(board, {ratio: 1, onResize: () => view.draw()})
   // 房间里有人机时：它占客人座位，轮到自己会想一下再落子
   const bot = ctx.bot ? createGomokuBot({ctx, level: ctx.bot.level}) : null
   ctx.setBot?.(bot)
@@ -40,7 +40,7 @@ export function mount(container, ctx) {
     const room = ctx.room()
     hud.setPlayers()
     hud.setLabel(room ? `第 ${room.round} 局` : '')
-    hud.setScore(room?.scores.host ?? 0, room?.scores.guest ?? 0)
+    hud.setRoleScores(room?.scores)
     if (!state) return hud.setTurn('等待中', false)
     if (state.winner) {
       if (state.winner === 'draw') return hud.setTurn('平局', false)
@@ -131,11 +131,6 @@ export function mount(container, ctx) {
   canvas.addEventListener('pointermove', onPointerMove)
   canvas.addEventListener('pointerleave', onPointerLeave)
   canvas.addEventListener('contextmenu', (event) => event.preventDefault())
-  const onResize = () => {
-    fit()
-    view.draw()
-  }
-  window.addEventListener('resize', onResize)
 
   const loop = createLoop(() => {
     countdown.update()
@@ -149,7 +144,7 @@ export function mount(container, ctx) {
 
   return {
     onState(next, prev) {
-      if (!next) return
+      if (!next || next.t !== 'gomoku') return
       state = next
       view.setState(next)
       view.setPending(null)
@@ -199,13 +194,12 @@ export function mount(container, ctx) {
       loop.destroy()
       countdown.destroy()
       hud.destroy()
-      fit()
+      releaseSizing()
       bot?.destroy()
       ctx.setBot?.(null)
       canvas.removeEventListener('pointerdown', onPointerDown)
       canvas.removeEventListener('pointermove', onPointerMove)
       canvas.removeEventListener('pointerleave', onPointerLeave)
-      window.removeEventListener('resize', onResize)
       container.replaceChildren()
     }
   }

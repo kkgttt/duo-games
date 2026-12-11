@@ -1,0 +1,16 @@
+{
+  "ref": "duo_games_www_to_apex",
+  "description": "双人桌游馆 www 转正式域名",
+  "expression": "(http.host eq \"www.duo-games.xyz\")",
+  "action": "redirect",
+  "action_parameters": {
+    "from_value": {
+      "status_code": 301,
+      "target_url": {
+        "expression": "concat(\"https://duo-games.xyz\", http.request.uri.path)"
+      },
+      "preserve_query_string": true
+    }
+  },
+  "enabled": true
+}

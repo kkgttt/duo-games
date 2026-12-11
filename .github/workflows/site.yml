@@ -1,0 +1,20 @@
+name: 分支验收
+on:
+  pull_request:
+  push:
+    branches: [main, preview]
+permissions:
+  contents: read
+jobs:
+  site:
+    name: 测试并构建静态站
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version-file: .node-version
+      - name: 安装锁定的构建工具
+        run: npm ci --prefix tools/pages --no-audit --no-fund
+      - name: 运行测试并打包
+        run: npm run pages:build

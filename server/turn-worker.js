@@ -19,7 +19,8 @@
 // 注意：Cloudflare TURN 没有中国大陆节点，国内访问可能很慢或连不上；
 // 如果主要在国内用，建议在国内能访问的服务器上自建 coturn，再走「方式一」写静态凭证。
 
-const ALLOW_ORIGIN = 'https://vzw4wcndjtwuu.space.mcode.cn' // 改成你的站点地址
+const SITE_ORIGINS = new Set(['https://duo-games.xyz', 'https://vzw4wcndjtwuu.space.mcode.cn'])
+const PREVIEW_ORIGIN = 'https://preview.kkgttt-duo-games.pages.dev'
 const TURN_KEY_HEADER = 'x-duo-turn-key'
 
 // 凭证有效期：Cloudflare 上限 48 小时。
@@ -32,8 +33,9 @@ export default {
     const url = new URL(request.url)
     if (url.pathname !== '/turn') return new Response('not found', {status: 404})
 
+    const origin = request.headers.get('origin')
     const cors = {
-      'access-control-allow-origin': ALLOW_ORIGIN,
+      vary: 'Origin',
       'access-control-allow-methods': 'GET, OPTIONS',
       // 浏览器带自定义请求头（X-Duo-Turn-Key）会先发 OPTIONS 预检，
       // 这里必须放行这个头，否则预检失败、真正的请求根本发不出去。
@@ -41,6 +43,12 @@ export default {
       'cache-control': 'no-store'
     }
 
+    if (origin !== null) {
+      if (!SITE_ORIGINS.has(origin) && origin !== (env.DUO_PREVIEW_ORIGIN || PREVIEW_ORIGIN)) {
+        return Response.json({error: 'origin not allowed'}, {status: 403, headers: cors})
+      }
+      cors['access-control-allow-origin'] = origin
+    }
     if (request.method === 'OPTIONS') return new Response(null, {status: 204, headers: cors})
 
     // 防护：没带正确密钥头的请求直接拒绝。

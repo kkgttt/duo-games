@@ -2,16 +2,18 @@
 <html lang="zh-CN">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
-<meta name="theme-color" content="#0b1024">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#f6f1e6">
 <meta name="description" content="双人小游戏合集：创建房间，把链接发给朋友，准备好就开始。">
-<title>双人对战合集</title>
+<title>双人桌游馆</title>
 <link rel="stylesheet" href="./css/tokens.css">
 <link rel="stylesheet" href="./css/layout.css">
 <link rel="stylesheet" href="./css/components.css">
 <link rel="stylesheet" href="./css/games.css">
 <link rel="stylesheet" href="./css/reversi.css">
 <link rel="stylesheet" href="./css/dots.css">
+<link rel="stylesheet" href="./css/club.css">
+<link rel="stylesheet" href="./css/table-games.css">
 <script>
 /*
  * 兼容垫片 + 启动守卫（经典脚本，必须在 app.js 之前执行）。
@@ -94,9 +96,12 @@
 
   // 应用高度用 innerHeight：旧内核不支持 dvh，微信底部栏也会让 100vh 偏大
   function setAppHeight() {
-    document.documentElement.style.setProperty('--app-h', window.innerHeight + 'px')
+    var viewport = window.visualViewport
+    var h = viewport && viewport.scale === 1 ? Math.min(window.innerHeight, viewport.height) : window.innerHeight
+    document.documentElement.style.setProperty('--app-h', Math.round(h) + 'px')
   }
   setAppHeight()
+  if (window.visualViewport) window.visualViewport.addEventListener('resize', setAppHeight)
   window.addEventListener('resize', setAppHeight)
   window.addEventListener('orientationchange', setAppHeight)
 

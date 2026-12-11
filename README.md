@@ -1,14 +1,20 @@
-# 双人对战合集（duo-games）
+# 双人桌游馆（duo-games）
 
 一个**纯静态、免注册、手机优先**的双人小游戏合集：选游戏 → 创建房间 → 把链接发给朋友 → 对方点「准备」→ 房主点「开始」→ 两人进入同一局。
 
-- 现有 9 款游戏：五子棋（回合制）、黑白棋（回合制）、点格棋（回合制）、桌面冰球（实时物理）、你画我猜（创意）、方块对战（实时对战）、贪吃蛇对战（实时）、记忆翻牌（回合制）、反应力抢答（反应）
+- 现有 11 款游戏：星桥搭档（双人合作）、纸上投环（轮流投掷）、五子棋（回合制）、黑白棋（回合制）、点格棋（回合制）、桌面冰球（实时物理）、你画我猜（创意）、方块对战（实时对战）、贪吃蛇对战（实时）、记忆翻牌（回合制）、反应力抢答（反应）
 - 联机：静态网站 + WebRTC 点对点，信令走公共 Nostr 中继，**零后端**
 - 房主权威：`trystero` 的 `roles()` 插件让房主成为可验证的唯一权威写者，客人无法伪造棋盘 / 比分 / 开始指令
 - 人机：一个人也能玩——房主可以加一个「虚拟客人」占客人座位，大厅另有「单人练习」入口（见下文「人机」）
-- 先后手：带先后手的游戏（五子棋、你画我猜）在准备阶段可以交换先后手，一人提出、双方同意（见下文「交换先后手」）
+- 先后手：带先后手的游戏（五子棋、黑白棋、点格棋、记忆翻牌、你画我猜）在准备阶段可以交换先后手，一人提出、双方同意（见下文「交换先后手」）
 - 顶栏：房间里的那条「游戏名 · 第几局」可以按住拖到任意位置（位置记在本地），双击归位；拖过之后它变成悬浮的一条，不再占页面高度。手机横屏时顶栏、连接条和信息条会自动压到最薄、半透明，尽量不挡舞台
-- 画面：2D 扁平 + Canvas 2D 渲染 + 统一设计系统 + WebAudio 合成音效，无外部美术 / 音频素材
+- 画面：暖纸色大厅、原创手绘风封面、Canvas 2D 与 WebAudio 合成音效
+
+## 两款新游戏
+
+**星桥搭档**由房主转动太阳桥片，客人转动月亮桥片。点一次顺时针转 90°，入口到灯塔连通即过关。每张星图的步数由两人共用，失败可以原图重试。单人练习时人机负责月亮桥片。
+
+**纸上投环**每人向相同的五组目标各投一次。按下锁定方向，按住蓄力，松手出环。同分平局；触控取消不会出环。键盘可在按钮上按住空格或回车。
 
 ## 本地运行
 
@@ -50,7 +56,17 @@ node --test "tests/*.test.mjs"
 
 ## 部署
 
-**必须是 HTTPS 静态站**（WebCrypto 需要安全上下文，局域网 `http://` 打不开联机）。把整个目录原样上传即可，没有构建步骤。
+正式站点使用 `https://duo-games.xyz`。Cloudflare Pages 连接 GitHub 仓库 `kkgttt/duo-games`，使用同一账号下的域名。生产分支为 `main`，功能分支自动生成预览。长期保留的 `preview` 分支使用固定地址 `https://preview.kkgttt-duo-games.pages.dev` 验证跨网联机。
+
+Pages 项目名为 `kkgttt-duo-games`，构建根目录为仓库根，产物目录为 `dist`。Node 版本由 `.node-version` 指定。构建命令如下。
+
+```sh
+npm ci --prefix tools/pages --no-audit --no-fund && npm run pages:build
+```
+
+这条命令先检查全部测试，再编译两个浏览器脚本，最后把网页、样式、插画和公开联机配置放进 `dist/`。域名与 HTTPS 首次绑定后，在 Cloudflare 的 Single Redirects 中使用 `tools/pages/www-redirect.json` 的规则，将 www 以 301 转到根域，并保留原路径及房间参数。域名自动续费在域名注册商处查看。
+
+既有 TURN Worker 使用 `server/turn-worker.js`，保留已部署的密钥与绑定。两个 TURN 入口共用正式站、原 MiniMax 站和固定预览站的允许来源。若 Cloudflare 分配的项目名称有变化，可通过 Worker 变量 `DUO_PREVIEW_ORIGIN` 指定完整的固定预览来源。上线验收时分别验证直连与 TURN 中继，在 `www` 的房间链接核对跳转后的房间号。生产版本可在 Pages 的 Deployments 中回退。
 
 注意事项：
 
@@ -73,7 +89,7 @@ js/
     audio.js fx.js haptics.js ui.js router.js storage.js art.js
   games/
     registry.js       游戏注册表（matchTarget / hasBot / hasFirstMover）
-    gomoku/ reversi/ dots/ airhockey/ drawguess/ blockbattle/ snake/ memory/ react/ tank/
+    gomoku/ reversi/ dots/ airhockey/ drawguess/ blockbattle/ snake/ memory/ react/ starbridge/ rings/
       logic.js        纯逻辑（可单测）
       view.js         Canvas 绘制
       index.js        模块入口：createInitial + mount
@@ -327,7 +343,7 @@ window.__duoTurnEndpoints = ['https://turn.你的域名.com/turn']
 
 ## 交换先后手
 
-带先后手的游戏（`registry.js` 里 `hasFirstMover: true`：五子棋、你画我猜）在**准备阶段**会显示「⇄ 交换先后手」：
+带先后手的游戏（`registry.js` 里 `hasFirstMover: true`：五子棋、黑白棋、点格棋、记忆翻牌、你画我猜）在**准备阶段**会显示「⇄ 交换先后手」：
 
 - 一人提出 → 对方弹窗选「同意 / 拒绝」 → 同意后由**房主统一执行**，把房间状态里的 `first` 在 `host` / `guest` 之间翻转
 - 拒绝就什么都不变；只有准备阶段能换，开局后按钮不显示

@@ -70,7 +70,7 @@ export function mount(container, ctx) {
     maxLength: 20,
     placeholder: '输入你猜的词',
     onkeydown: (event) => {
-      if (event.key === 'Enter') submitGuess()
+      if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) submitGuess()
     }
   })
   const guessBar = el(
@@ -124,7 +124,7 @@ export function mount(container, ctx) {
     const room = ctx.room()
     hud.setPlayers()
     hud.setLabel(state ? `回合 ${Math.max(1, state.round)}/${state.totalRounds}` : '')
-    hud.setScore(state?.points.host ?? 0, state?.points.guest ?? 0)
+    hud.setRoleScores(state?.points)
     if (!state) return hud.setTurn('准备中', false)
     if (state.phase === 'roundEnd') return hud.setTurn('回合结束', false)
     hud.setTurn(amDrawer() ? '你来画' : '你来猜', true)
@@ -293,6 +293,8 @@ export function mount(container, ctx) {
 
   const onResize = () => ink.resize()
   window.addEventListener('resize', onResize)
+  const boardObserver = typeof ResizeObserver === 'function' ? new ResizeObserver(onResize) : null
+  boardObserver?.observe(board)
   ink.resize()
 
   const loop = createLoop(() => {
@@ -389,6 +391,7 @@ export function mount(container, ctx) {
       canvas.removeEventListener('pointercancel', onPointerUp)
       canvas.removeEventListener('pointerleave', onPointerUp)
       window.removeEventListener('resize', onResize)
+      boardObserver?.disconnect()
       container.replaceChildren()
     }
   }
