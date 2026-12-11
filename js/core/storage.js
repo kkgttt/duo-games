@@ -38,10 +38,15 @@ export const store = {
     read()[key] = value
     save()
   },
-  /** 记住自己是哪些房间的房主（连同当时选的游戏），刷新后能以房主身份回到房间 */
-  rememberHostRoom(roomId, game) {
+  /** 保存已经结算的比分和关卡。重新连接时，本局回到准备页。 */
+  rememberHostRoom(roomId, game, state) {
     const s = read()
-    s.hostRooms = [{id: roomId, game}, ...s.hostRooms.filter((item) => item.id !== roomId)].slice(0, 12)
+    const previous = s.hostRooms.find((item) => item.id === roomId)
+    const progress = state
+      ? {round: state.round, scores: state.scores, first: state.first, coopLevel: state.coopLevel || 0}
+      : previous?.game === game ? previous.progress : undefined
+    if (previous?.game === game && JSON.stringify(previous.progress) === JSON.stringify(progress)) return
+    s.hostRooms = [{id: roomId, game, progress}, ...s.hostRooms.filter((item) => item.id !== roomId)].slice(0, 12)
     save()
   },
   isHostRoom(roomId) {
@@ -49,6 +54,9 @@ export const store = {
   },
   hostRoomGame(roomId) {
     return read().hostRooms.find((item) => item.id === roomId)?.game || null
+  },
+  hostRoomProgress(roomId) {
+    return read().hostRooms.find((item) => item.id === roomId)?.progress || null
   },
   forgetHostRoom(roomId) {
     const s = read()

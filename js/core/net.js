@@ -90,6 +90,7 @@ export class NetRoom {
     this.strategy = STRATEGIES.includes(params.strategy) ? params.strategy : 'nostr'
     this.self = null
     this.room = null
+    this.closed = false
     this.actions = {}
     this.handlers = new Map(ACTION_NAMES.map((name) => [name, new Set()]))
     this.listeners = new Set()
@@ -178,11 +179,22 @@ export class NetRoom {
 
   /** 换一种信令策略重新进入同一个房间；返回是否真的换了 */
   async switchStrategy(strategy, {force = false} = {}) {
-    if (!STRATEGIES.includes(strategy) || (strategy === this.strategy && !force)) return false
-    await this.leave()
+    if (this.closed || !STRATEGIES.includes(strategy) || (strategy === this.strategy && !force)) return false
+    try {
+      await this.room?.leave()
+    } catch {
+      // 旧传输可能已经离线，仍需继续建立新连接。
+    }
+    if (this.closed) return false
     this.strategy = strategy
-    this.attach(await this.createRoom())
+    const room = await this.createRoom()
+    if (this.closed) {
+      await room.leave()
+      return false
+    }
+    this.attach(room)
     await this.settle()
+    if (this.closed) return false
     this.emit('reopened', strategy)
     return true
   }
@@ -237,6 +249,7 @@ export class NetRoom {
   }
 
   async leave() {
+    this.closed = true
     try {
       await this.room?.leave()
     } catch {
