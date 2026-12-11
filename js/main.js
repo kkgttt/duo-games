@@ -207,9 +207,11 @@ function render() {
   updateConn()
   if (!session) return renderLobby()
   const st = session.state
-  const inRound = Boolean(st && (st.phase === 'countdown' || st.phase === 'playing'))
+  const inRound = Boolean(st && !session.hostLeft && (st.phase === 'countdown' || st.phase === 'playing'))
   keepAwake(inRound)
   if (session.error) return renderFatal(session.error.text)
+  if (session.isHost && !st) return renderLoading('正在恢复房间…')
+  if (!session.isHost && session.hostLeft && !session.otherId) return renderWaiting()
   if (!st) return renderWaiting()
   if (inRound) return renderGame(st)
   if (st.phase === 'roundEnd' || st.phase === 'matchEnd') return renderResult(st)
@@ -225,7 +227,11 @@ function renderWaiting() {
   let detail = ''
   let showRetry = false
 
-  if (hasPeer) {
+  if (session.hostLeft && !hasPeer) {
+    title = '房主暂时离线'
+    detail = '可以留在这里等房主回房，也可以用原邀请重新连接。'
+    showRetry = true
+  } else if (hasPeer) {
     title = '已连上房主，正在同步房间信息…'
     if (elapsed > 4000 && !session.resyncAsked) {
       session.resyncAsked = true
@@ -272,7 +278,7 @@ function renderWaiting() {
 
   // 15 秒还没找到房主：自动重连一次（每个房间只自动重试一次，避免无限重连）
   const roomId = session.net.roomId
-  if (!hasPeer && elapsed > 15000 && roomId && !autoRetried.has(roomId)) {
+  if (!entering && session.needsJoinRetry && roomId && !autoRetried.has(roomId)) {
     autoRetried.add(roomId)
     retryJoin()
   }
@@ -282,7 +288,7 @@ const autoRetried = new Set()
 
 async function retryJoin() {
   const current = session
-  if (!current) return
+  if (!current || current.isHost || entering) return
   const roomId = current.net.roomId
   const mode = current.isHost ? 'host' : 'guest'
   const game = current.isHost ? store.hostRoomGame(roomId) : null
@@ -454,7 +460,7 @@ function updateConn() {
     text = session.error.text
   } else if (session.hostLeft) {
     state = 'bad'
-    text = '房主已离开，房间已结束'
+    text = '房主暂时离线，等待重新连接'
   } else if (session.status === 'syncing') {
     text = '已连上房主，正在同步…'
   } else if (session.otherId) {
@@ -992,18 +998,6 @@ function watchSession(s) {
         modalBusy = false
         if (ok) s.confirmRematch()
         else s.declineRematch()
-      })
-    }
-    if (s.hostLeft && !modalBusy) {
-      modalBusy = true
-      modal({
-        title: '房主已离开',
-        body: '这个房间已经结束了。',
-        dismissable: false,
-        actions: [{label: '回大厅', value: true, kind: 'primary'}]
-      }).then(() => {
-        modalBusy = false
-        hardLeave()
       })
     }
   }
