@@ -97,44 +97,33 @@ export class Session {
   /* ---------- 创建 / 加入 ---------- */
 
   static async host({game, roomId, identity, strategy}) {
+    const savedGame = roomId && store.hostRoomGame(roomId)
+    const savedProgress = roomId && store.hostRoomProgress(roomId)
     const net = await NetRoom.open({mode: 'host', baseCode: randomCode(), roomId, identity, strategy})
     const session = new Session(net, {pinnedStrategy: strategy})
     await session.publishProfile()
     const restored = net.roomState.get()
-    if (restored && restored.v === 1) {
-      // 房主刷新后回到房间：保留比分，本局作废
-      await net.gameState.set(null)
-      await net.roomState.set((prev) => ({
-        ...prev,
-        phase: 'lobby',
-        winner: null,
-        note: '',
-        startedAt: 0,
-        guestId: null
-      }))
-      if (isGameId(game) && game !== restored.game) await session.changeGame(game)
-      store.rememberHostRoom(net.roomId, session.state?.game || restored.game)
-    } else {
-      const gameId = isGameId(game) ? game : 'gomoku'
-      await net.roomState.set({
-        v: 1,
-        phase: 'lobby',
-        game: gameId,
-        coopLevel: 0,
-        round: 1,
-        scores: {host: 0, guest: 0},
-        hostId: net.selfId,
-        guestId: null,
-        first: 'host', // 先手；准备阶段双方同意后可以交换
-        startedAt: 0,
-        countdownMs: COUNTDOWN_MS,
-        winner: null,
-        note: '',
-        endedAt: 0,
-        matchTarget: GAMES[gameId].matchTarget
-      })
-      store.rememberHostRoom(net.roomId, gameId)
-    }
+    const gameId = [game, savedGame, restored?.game].find(isGameId) || 'gomoku'
+    const progress = (gameId === savedGame && savedProgress) ||
+      (restored?.v === 1 && restored.game === gameId ? restored : null)
+    if (roomId) await net.gameState.set(null)
+    await net.roomState.set({
+      v: 1,
+      phase: 'lobby',
+      game: gameId,
+      coopLevel: progress?.coopLevel || 0,
+      round: progress?.round || 1,
+      scores: progress?.scores || {host: 0, guest: 0},
+      hostId: net.selfId,
+      guestId: null,
+      first: progress?.first || 'host',
+      startedAt: 0,
+      countdownMs: COUNTDOWN_MS,
+      winner: null,
+      note: '',
+      endedAt: 0,
+      matchTarget: GAMES[gameId].matchTarget
+    })
     return session
   }
 
@@ -352,10 +341,13 @@ export class Session {
 
   onRoomState(next) {
     const prev = this.lastRoom
-    this.lastRoom = next
     if (!next) {
       this.emit()
       return
+    }
+    this.lastRoom = next
+    if (this.isHost && next.v === 1 && isGameId(next.game)) {
+      store.rememberHostRoom(this.net.roomId, next.game, next)
     }
     if (!this.isHost && next.phase === 'countdown' && next.countdownMs) {
       this.skew = next.startedAt - Date.now() - next.countdownMs
@@ -380,6 +372,10 @@ export class Session {
   /** 进入房间后过了多久（毫秒） */
   get elapsed() {
     return Date.now() - this.joinedAt
+  }
+
+  get needsJoinRetry() {
+    return !this.isHost && !this.switching && !this.otherId && this.elapsed > 15000
   }
 
   /** 房主把房间与对局状态再广播一次：给后加入、或第一次同步没赶上的客人 */
@@ -442,7 +438,7 @@ export class Session {
   tickStrategy() {
     if (this.pinnedStrategy || this.switching || this.error) return
     const st = this.state
-    if (st && (st.phase === 'countdown' || st.phase === 'playing')) return
+    if (st && !this.hostLeft && (st.phase === 'countdown' || st.phase === 'playing')) return
 
     const hasPeer = Boolean(this.otherId)
     if (hasPeer) {
@@ -497,6 +493,9 @@ export class Session {
       toast('真人加入了房间，人机已让位')
     }
     if (userId && userId !== this.selfId) {
+      this.hostLeft = false
+      this.resyncAsked = false
+      if (this.error?.code === 'peer-connect-failed' || this.error?.code === 'relay-failed') this.error = null
       audio.play('join')
       // 连上之后看一下这条连接是直连还是走了 TURN 中继
       const peerId = context?.peerId
@@ -566,6 +565,7 @@ export class Session {
         if (turn.configured && !turn.ready) {
           refreshTurnConfig()
             .then((servers) => {
+              if (this.hasRealPeer()) return
               if (servers.length) {
                 this.error = null
                 this.switchStrategy(this.net.strategy, {force: true})
@@ -576,12 +576,19 @@ export class Session {
               }
             })
             .catch(() => {
+              if (this.hasRealPeer()) return
               this.error = {code, text}
               this.status = 'error'
               this.emit()
             })
           return
         }
+      }
+      // 单个 ICE 候选失败时，其他已经发起的中继握手仍然可能成功。
+      // 等待页提供重试，信令轮换继续寻找对方。
+      if (!this.pinnedStrategy) {
+        this.emit()
+        return
       }
     }
     this.error = {code: code || 'unknown', text}
@@ -751,7 +758,6 @@ export class Session {
       startedAt: 0,
       matchTarget: GAMES[gameId].matchTarget
     }))
-    if (this.net.roomId) store.rememberHostRoom(this.net.roomId, gameId)
     audio.play('click')
   }
 
