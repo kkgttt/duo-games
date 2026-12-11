@@ -154,5 +154,5 @@ export function createHockeyView(canvas, {rotated = false} = {}) {
     return rotated ? [TABLE.w - x, TABLE.h - y] : [x, y]
   }
 
-  return {draw, toWorld, clearTrail: () => (trail.length = 0)}
+  return {draw, toView, toWorld, clearTrail: () => (trail.length = 0)}
 }

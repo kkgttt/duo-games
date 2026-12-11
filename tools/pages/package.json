@@ -1,0 +1,9 @@
+{
+  "name": "duo-games-build-tools",
+  "private": true,
+  "version": "1.0.0",
+  "dependencies": {
+    "esbuild": "0.28.2",
+    "mqtt": "5.17.0"
+  }
+}

@@ -4,7 +4,7 @@ window.__duoStarted = true
 import {parseRoute, navigate} from './core/router.js'
 import {store, AVATARS} from './core/storage.js'
 import {Session} from './core/room.js'
-import {STRATEGY_LABEL} from './core/net.js'
+import {STRATEGY_LABEL, LOOPBACK_PREVIEW} from './core/net.js'
 import {
   prefetchTurnConfig,
   getTurnStatus,
@@ -15,8 +15,9 @@ import {
 import {runNetworkCheck, describeNetworkCheck} from './core/netcheck.js'
 import {createChat} from './core/chat.js'
 import {BOT_LEVELS} from './core/bot.js'
-import {GAMES, GAME_LIST, isGameId} from './games/registry.js'
-import {ART} from './core/art.js'
+import {GAMES, GAME_LIST, isGameId, playableInMode} from './games/registry.js'
+import {LEVELS as BRIDGE_LEVELS} from './games/starbridge/logic.js'
+import {createCatalog} from './core/catalog.js'
 import {el, clear, toast, modal, confirmDialog, copyText, icon} from './core/ui.js'
 import {audio} from './core/audio.js'
 import {fx} from './core/fx.js'
@@ -40,7 +41,7 @@ let netcheck = null
 let netcheckRunning = false
 let linkTurn = null
 let chat = null
-let lobbyMode = 'duo' // 大厅模式：duo 双人对战 / solo 单人练习（带人机）
+const lobbySelection = {mode: 'duo', category: '全部'}
 
 /** 对局内的聊天面板（常驻短语 + 小表情） */
 function mountChat() {
@@ -162,14 +163,21 @@ function netcheckPanel() {
   )
 }
 
-const IN_APP_UA = /MicroMessenger|QQ\/|Weibo|DingTalk|Feishu|Lark/i
 
 /* ---------------- 视图切换 ---------------- */
 
 function setView(key, build, {force = false} = {}) {
   if (!force && viewKey === key) return
+  if (viewKey === 'game' && key !== 'game') {
+    destroyChat()
+    session?.unmountGame()
+    gameContainer = null
+    gameKey = ''
+  }
   viewKey = key
   viewEl.classList.toggle('view--full', key === 'game')
+  viewEl.classList.toggle('view--club', key === 'lobby')
+  document.body.classList.toggle('in-game', key === 'game')
   clear(viewEl).append(build())
   // 告诉 index.html 里的启动守卫：应用已经跑起来了，不要再显示降级页
   window.__duoBooted = true
@@ -339,7 +347,7 @@ function setupTopbarDrag() {
   }
 
   topbar.addEventListener('pointerdown', (event) => {
-    if (event.target.closest('button')) return
+    if (document.body.classList.contains('in-game') || event.target.closest('button')) return
     if (event.button != null && event.button !== 0) return
     const rect = topbar.getBoundingClientRect()
     drag = {id: event.pointerId, dx: event.clientX - rect.left, dy: event.clientY - rect.top}
@@ -403,11 +411,11 @@ function updateTopbar() {
     return
   }
   topbar.hidden = false
-  topbar.title = '按住可以拖走，双击归位'
   const st = session.state
+  topbar.title = st?.phase === 'lobby' ? '按住可以拖动，双击归位' : ''
   const game = st ? GAMES[st.game] : null
   const title = game ? game.name : '房间'
-  const sub = st
+  const sub = st && game?.cooperative ? '星图 ' + ((st.coopLevel || 0) + 1) + ' / ' + BRIDGE_LEVELS.length : st
     ? st.phase === 'lobby'
       ? `第 ${st.round} 局 · 准备中`
       : `第 ${st.round} 局 · 比分 ${st.scores.host} : ${st.scores.guest}`
@@ -465,159 +473,56 @@ function updateConn() {
 /* ---------------- 大厅 ---------------- */
 
 function lobbyView() {
-  const avatarBox = el('div', {class: 'avatar avatar--lg'}, store.get('avatar'))
-  const nameInput = el('input', {
-    class: 'input',
-    maxLength: 12,
-    placeholder: '输入你的昵称',
-    value: store.get('name') || '',
-    oninput: (event) => store.set('name', event.target.value)
+  return createCatalog({
+    selection: lobbySelection,
+    profile: {name: store.get('name'), avatar: store.get('avatar')},
+    editProfile: async () => { if (await profileDialog(false)) renderLobby() },
+    play: (id, mode) => startHost(id, {bot: mode === 'solo'}),
+    diagnostics: netcheckPanel
   })
-  const picker = el(
-    'div',
-    {class: 'avatar-picker'},
-    AVATARS.map((avatar) =>
-      el(
-        'button',
-        {
-          type: 'button',
-          'aria-pressed': String(avatar === store.get('avatar')),
-          onclick: (event) => {
-            audio.unlock()
-            audio.play('click')
-            store.set('avatar', avatar)
-            avatarBox.textContent = avatar
-            for (const button of picker.children) {
-              button.setAttribute('aria-pressed', String(button === event.currentTarget))
-            }
-          }
-        },
-        avatar
-      )
-    )
-  )
-
-  const cards = GAME_LIST.map((game) => {
-    const soloOk = Boolean(game.hasBot)
-    const disabled = lobbyMode === 'solo' && !soloOk
-    return el(
-      'button',
-      {
-        class: `game-card ${disabled ? 'is-disabled' : ''}`,
-        'aria-disabled': String(disabled),
-        onclick: () => {
-          if (disabled) {
-            toast('这款游戏暂时没有人机，先找朋友玩吧', 'bad')
-            return
-          }
-          startHost(game.id, {bot: lobbyMode === 'solo'})
-        }
-      },
-      el('div', {class: 'game-card__art', html: ART[game.id]}, el('span', {class: 'game-card__tag'}, game.tag)),
-      el(
-        'div',
-        {class: 'game-card__body'},
-        el('div', {class: 'game-card__name'}, game.name),
-        el('div', {class: 'game-card__desc'}, game.desc)
-      )
-    )
-  })
-
-  // 单人练习的提示里列出支持人机的游戏（按注册表算，加了新人机不用再改文案）
-  const soloNames = GAME_LIST.filter((game) => game.hasBot)
-    .map((game) => game.name)
-    .join('、')
-
-  const modeButtons = [
-    {id: 'duo', label: '双人对战'},
-    {id: 'solo', label: '单人练习'}
-  ].map((item) =>
-    el(
-      'button',
-      {
-        type: 'button',
-        class: 'chip',
-        'aria-pressed': String(item.id === lobbyMode),
-        onclick: (event) => {
-          lobbyMode = item.id
-          audio.unlock()
-          audio.play('click')
-          for (const button of modeButtons) {
-            button.setAttribute('aria-pressed', String(button === event.currentTarget))
-          }
-          for (const [index, game] of GAME_LIST.entries()) {
-            const off = lobbyMode === 'solo' && !game.hasBot
-            cards[index].classList.toggle('is-disabled', off)
-            cards[index].setAttribute('aria-disabled', String(off))
-          }
-          modeHint.textContent =
-            lobbyMode === 'solo'
-              ? `单人练习：和「人机」对战，不用等朋友。${soloNames}支持。`
-              : '选一个游戏创建房间，把链接发给朋友，对方准备好就能开始。'
-        }
-      },
-      item.label
-    )
-  )
-  const modeHint = el('p', {class: 'tiny muted'}, '选一个游戏创建房间，把链接发给朋友，对方准备好就能开始。')
-  const modeSwitch = el('div', {class: 'mode-switch'}, modeButtons)
-
-  return el(
-    'div',
-    {class: 'page'},
-    el(
-      'div',
-      {class: 'page__head'},
-      el('h1', {class: 'page__title'}, '双人对战合集'),
-      el('p', {class: 'page__desc'}, '选一个游戏创建房间，把链接发给朋友，对方准备好就能开始。')
-    ),
-    el('div', {class: 'stack'}, modeSwitch, modeHint),
-    IN_APP_UA.test(navigator.userAgent || '')
-      ? el(
-          'div',
-          {class: 'hint hint--warn'},
-          '当前在应用内置浏览器里。如果打不开或连不上，请点右上角选择「在浏览器中打开」。'
-        )
-      : null,
-    typeof RTCPeerConnection !== 'function'
-      ? el(
-          'div',
-          {class: 'hint hint--bad'},
-          '这个浏览器不支持 WebRTC，无法联机。请换用 Chrome / Edge / Safari（小米浏览器、部分内置浏览器不支持）。'
-        )
-      : null,
-    el(
-      'div',
-      {class: 'card stack'},
-      el('div', {class: 'profile'}, avatarBox, el('div', {class: 'grow'}, nameInput)),
-      picker
-    ),
-    el('div', {class: 'games'}, cards),
-    el('div', {class: 'hint'}, '无需注册、无需安装。房间链接只有拿到的人才能进入，对局数据点对点传输。'),
-    netcheckPanel()
-  )
 }
 
 function renderLobby() {
+  topbar.hidden = true
+  connEl.hidden = true
   setView('lobby', lobbyView, {force: true})
 }
 
-function ensureName() {
-  const name = (store.get('name') || '').trim()
-  if (!name) {
-    toast('先起个昵称吧', 'bad')
-    const input = viewEl.querySelector('.input')
-    input?.focus()
-    return false
+async function profileDialog(firstVisit) {
+  if (modalBusy) return false
+  modalBusy = true
+  let avatar = store.get('avatar')
+  const input = el('input', {class: 'input', maxLength: 12, value: store.get('name') || '',
+    placeholder: '输入昵称', autocomplete: 'nickname', 'aria-label': '昵称'})
+  const picker = el('div', {class: 'avatar-picker'})
+  for (const face of AVATARS) {
+    picker.append(el('button', {type: 'button', 'aria-label': '头像 ' + face, 'aria-pressed': String(avatar === face), onclick: () => {
+      avatar = face
+      for (const b of picker.children) b.setAttribute('aria-pressed', String(b.textContent === face))
+    }}, face))
   }
-  return true
+  try {
+    const answer = modal({
+      title: firstVisit ? '上桌前，怎么称呼你？' : '个人资料',
+      body: el('div', {class: 'stack'}, input, picker),
+      actions: [{label: '取消', value: false}, {label: firstVisit ? '进入房间' : '保存', value: true, kind: 'primary'}]
+    })
+    input.focus()
+    if (!await answer) return false
+    store.set('name', input.value.trim() || '玩家')
+    store.set('avatar', avatar)
+    return true
+  } finally {
+    modalBusy = false
+  }
 }
 
-function startHost(gameId, {bot = false} = {}) {
+async function startHost(gameId, {bot = false} = {}) {
+  if (entering || !playableInMode(GAMES[gameId], bot ? 'solo' : 'duo')) return
   audio.unlock()
-  if (!ensureName()) return
+  if (!(store.get('name') || '').trim() && !await profileDialog(true)) return
   audio.play('click')
-  enterRoom({mode: 'host', game: gameId, bot})
+  await enterRoom({mode: 'host', game: gameId, bot})
 }
 
 /* ---------------- 房间（准备阶段） ---------------- */
@@ -780,6 +685,56 @@ function renderRoom(st) {
       )
     : null
 
+  const inviteCard = el(
+    'div',
+    {class: 'card stack'},
+    el('div', {class: 'card__title'}, '邀请朋友'),
+    el(
+      'div',
+      {class: 'invite'},
+      el('div', {class: 'invite__link'}, link),
+      el(
+        'button',
+        {
+          class: 'btn btn--warm btn--block',
+          onclick: async () => {
+            const ok = await copyText(link)
+            toast(ok ? '链接已复制，去发给朋友吧' : '复制失败，请长按链接手动复制', ok ? 'good' : 'bad')
+            if (ok) audio.play('ready')
+          }
+        },
+        icon('copy'),
+        '复制邀请链接'
+      ),
+      el('p', {class: 'tiny muted'}, '对方打开链接就会直接进入这个房间。对局中请保持页面在前台，切到后台会暂停。'),
+      session.bot ? el('p', {class: 'tiny muted'}, '已添加人机；真人朋友进来时会自动替换人机。') : null,
+      linkTurn && linkTurn.length
+        ? el('p', {class: 'tiny muted'}, '这条链接已带上中继凭证：对方即使访问不了凭证接口，也能用中继兜底。')
+        : null
+    )
+  )
+  const seatCard = el(
+    'div',
+    {class: 'card stack'},
+    el('div', {class: 'card__title'}, `第 ${st.round} 局`),
+    el(
+      'div',
+      {class: 'seats'},
+      seat(host, '房主', '—'),
+      el('div', {class: 'vs'}, game.cooperative ? '＆' : 'VS'),
+      seat(guest, '客人', session.isHost ? '等待加入…' : '房主还没进来')
+    ),
+    el('div', {class: 'stack'}, actions),
+    staleHint,
+    game.cooperative ? el('p', {class:'small muted'}, '共同目标 · 星图 ' + ((st.coopLevel || 0) + 1) + ' / ' + BRIDGE_LEVELS.length) : el(
+      'div',
+      {class: 'score'},
+      el('div', null, el('div', {class: 'score__num'}, st.scores.host), el('div', {class: 'score__label'}, '房主胜')),
+      el('div', {class: 'score__sep'}, ':'),
+      el('div', null, el('div', {class: 'score__num'}, st.scores.guest), el('div', {class: 'score__label'}, '客人胜'))
+    )
+  )
+
   setView(
     'room',
     () =>
@@ -792,55 +747,7 @@ function renderRoom(st) {
           el('h1', {class: 'page__title'}, game.name),
           el('p', {class: 'page__desc'}, game.desc)
         ),
-        el(
-          'div',
-          {class: 'card stack'},
-          el('div', {class: 'card__title'}, '邀请朋友'),
-          el(
-            'div',
-            {class: 'invite'},
-            el('div', {class: 'invite__link'}, link),
-            el(
-              'button',
-              {
-                class: 'btn btn--warm btn--block',
-                onclick: async () => {
-                  const ok = await copyText(link)
-                  toast(ok ? '链接已复制，去发给朋友吧' : '复制失败，请长按链接手动复制', ok ? 'good' : 'bad')
-                  if (ok) audio.play('ready')
-                }
-              },
-              icon('copy'),
-              '复制邀请链接'
-            ),
-            el('p', {class: 'tiny muted'}, '对方打开链接就会直接进入这个房间。对局中请保持页面在前台，切到后台会暂停。'),
-            session.bot ? el('p', {class: 'tiny muted'}, '已添加人机；真人朋友进来时会自动替换人机。') : null,
-            linkTurn && linkTurn.length
-              ? el('p', {class: 'tiny muted'}, '这条链接已带上中继凭证：对方即使访问不了凭证接口，也能用中继兜底。')
-              : null
-          )
-        ),
-        el(
-          'div',
-          {class: 'card stack'},
-          el('div', {class: 'card__title'}, `第 ${st.round} 局`),
-          el(
-            'div',
-            {class: 'seats'},
-            seat(host, '房主', '—'),
-            el('div', {class: 'vs'}, 'VS'),
-            seat(guest, '客人', session.isHost ? '等待加入…' : '房主还没进来')
-          ),
-          el('div', {class: 'stack'}, actions),
-          staleHint,
-          el(
-            'div',
-            {class: 'score'},
-            el('div', null, el('div', {class: 'score__num'}, st.scores.host), el('div', {class: 'score__label'}, '房主胜')),
-            el('div', {class: 'score__sep'}, ':'),
-            el('div', null, el('div', {class: 'score__num'}, st.scores.guest), el('div', {class: 'score__label'}, '客人胜'))
-          )
-        ),
+        ...(session.bot ? [seatCard, inviteCard] : [inviteCard, seatCard]),
         switcher
       ),
     {force: true}
@@ -855,7 +762,7 @@ function renderGame(st) {
     destroyChat()
     session.unmountGame()
     gameKey = key
-    gameContainer = el('div', {class: 'game'})
+    gameContainer = el('div', {class: 'game', dataset: {game: st.game}})
     setView('game', () => gameContainer)
     if (!gameContainer.isConnected) {
       // 视图 key 没变但容器被换过：确保新容器一定挂到页面上
@@ -876,6 +783,26 @@ function renderGame(st) {
 /* ---------------- 结算 ---------------- */
 
 function renderResult(st) {
+  if (GAMES[st.game]?.cooperative) {
+    const success = st.winner === 'team-win'
+    const level = st.coopLevel || 0
+    const done = success && level === BRIDGE_LEVELS.length - 1
+    if (renderResult.celebrated !== keyOf(st)) {
+      renderResult.celebrated = keyOf(st)
+      audio.play(success ? 'win' : 'lose')
+      if (success) fx.confetti(65)
+    }
+    const again = done ? '从第一关再玩' : success ? '前往下一张星图' : '重试这张星图'
+    setView('result', () => el('div', {class:'page'},
+      el('div', {class:'card result team-result'},
+        el('div', {class:'team-emblem', 'aria-hidden':'true'}, success ? '✷' : '☾'),
+        el('div', {class:'result__title'}, done ? '三座灯塔全部点亮！' : success ? '一起点亮了灯塔！' : '星桥还差一点'),
+        el('p', {class:'result__desc'}, st.note),
+        el('p', {class:'small muted'}, '星图 ' + (level + 1) + ' / ' + BRIDGE_LEVELS.length)),
+      el('button', {class:'btn btn--primary', onclick:() => session.isHost ? session.confirmRematch() : session.requestRematch()}, session.isHost ? again : '请房主继续'),
+      el('button', {class:'btn btn--ghost', onclick:askLeave}, '回大厅')),{force:true})
+    return
+  }
   const myRole = session.isHost ? 'host' : 'guest'
   const winner = st.winner
   const iWon = winner === myRole
@@ -885,7 +812,7 @@ function renderResult(st) {
   const host = players.find((p) => p.isHost)
   const guest = players.find((p) => !p.isHost)
 
-  if (iWon && !renderResult.celebrated) {
+  if (iWon && renderResult.celebrated !== keyOf(st)) {
     renderResult.celebrated = keyOf(st)
     fx.confetti(110)
     audio.play('win')
@@ -1036,7 +963,7 @@ async function enterRoom({mode, game, roomId, bot = false}) {
     navigate({room: next.net.roomId, identity, strategy}, {replace: true})
     render()
     watchSession(next)
-    if (next.isHost) {
+    if (next.isHost && !LOOPBACK_PREVIEW) {
       // 房主：重新取一次 TURN 凭证（不受之前失败缓存影响），取到后放进邀请链接
       refreshTurnConfig()
         .then((servers) => {
@@ -1161,7 +1088,7 @@ window.addEventListener('beforeunload', (event) => {
 document.addEventListener('pointerdown', () => audio.unlock(), {once: true})
 
 // 后台先取一次 TURN 凭证，进房间时就不会被它拖住
-prefetchTurnConfig()
+if (!LOOPBACK_PREVIEW) prefetchTurnConfig()
 
 document.addEventListener('visibilitychange', () => {
   if (!session) return

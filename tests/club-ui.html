@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+<meta charset="utf-8">
+<base href="../">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>桌游馆界面回归</title>
+<link rel="stylesheet" href="./css/tokens.css">
+<link rel="stylesheet" href="./css/layout.css">
+<link rel="stylesheet" href="./css/components.css">
+<link rel="stylesheet" href="./css/games.css">
+<link rel="stylesheet" href="./css/club.css">
+<style>
+body { padding:24px } #fixture { position:fixed;left:-5000px;top:0;width:360px;height:550px }
+#fixture .stage { flex:none;width:var(--size,300px);height:var(--size,300px) }
+</style>
+<h1>桌游馆界面回归</h1>
+<ol id="results"></ol>
+<div id="fixture" aria-hidden="true"></div>
+<script type="module" src="./tests/club-ui.mjs"></script>
+</html>

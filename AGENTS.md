@@ -1,6 +1,6 @@
 # AGENTS.md
 
-双人小游戏合集（duo-games）：纯静态站 + WebRTC 点对点的双人对战（五子棋 / 黑白棋 / 点格棋 / 桌面冰球 / 你画我猜 / 方块对战 / 贪吃蛇对战 / 记忆翻牌 / 反应力抢答）。无后端、无 npm 依赖、无构建框架；建房 → 发链接 → 对方准备 → 房主开始 → 结算 → 再来一局。带人机（房主本机的虚拟客人，可以单人练习），带先后手的游戏在准备阶段可以交换先后手。
+双人小游戏合集（duo-games）：纯静态站 + WebRTC 点对点的双人对战（五子棋 / 黑白棋 / 点格棋 / 桌面冰球 / 你画我猜 / 方块对战 / 贪吃蛇对战 / 记忆翻牌 / 反应力抢答 / 星桥搭档 / 纸上投环）。无后端、无 npm 依赖、无构建框架；建房 → 发链接 → 对方准备 → 房主开始 → 结算 → 再来一局。带人机（房主本机的虚拟客人，可以单人练习），带先后手的游戏在准备阶段可以交换先后手。
 
 ## Setup commands
 
@@ -23,6 +23,7 @@
 - `css/` — `tokens.css` 设计变量、`layout.css`、`components.css`、`games.css`（各游戏样式分段）
 - `js/main.js` — 大厅 / 房间 / 对局 / 结算视图与启动流程
 - `js/core/` — `net.js`（trystero 房间封装）、`room.js`（准备/开始/结束/断线/交换先后手）、`bot.js`（人机：难度档、虚拟客人的本地用户状态）、`turn.js`（TURN 凭证与续期）、`netcheck.js`（网络自检）、`chat.js`（聊天与表情）、`gamekit.js`（画布适配、信息条、倒计时、fitBox）、`ui.js` `audio.js` `fx.js` `haptics.js` `art.js` `router.js` `storage.js`
+- `art/` 和 `css/club.css` — 纸本插画与手机优先的大厅。
 - `js/games/registry.js` — 游戏注册表（`matchTarget` / `hasBot` / `hasFirstMover` / `lobbyPanel` / `botLoadout` / `load`）
 - `js/games/<id>/` — `logic.js` 纯逻辑（可单测，不碰 DOM）、`view.js` Canvas 绘制、`index.js` 挂载与联机动作、`bot.js` 人机 AI（只有带人机的游戏才有）
 - `js/main.js` 里的顶栏可以拖动（`setupTopbarDrag`，位置记在 `topbarPos`）
@@ -82,7 +83,7 @@
 
 ## Testing instructions
 
-- `node --test "tests/*.test.mjs"`（`node:test`，当前 205 项全过）。
+- `node --test "tests/*.test.mjs"`（`node:test`，以当前测试输出为准）。
 - 新增或修改规则必须补单测；提交前全部测试通过。
 - 本机双端验证：同一浏览器开两个标签时，第二个标签的链接要加 `&identity=none`，否则会被当成房主。
 
@@ -96,9 +97,9 @@
 
 ## 部署
 
-- 静态站，必须 HTTPS；整个目录原样上传即可，没有构建步骤。
-- **不要自行发布**。线上站点由用户确认后发布：URL `https://vzw4wcndjtwuu.space.mcode.cn`，更新同一个站点必须带 `node_id` `470761308594374`。
-- 发布前确认 `app.js` 是最新打包产物。
+- Cloudflare Pages 使用 HTTPS，正式网址为 `https://duo-games.xyz`。测试通过、PR 合并到 `main` 后自动发布，功能分支使用预览。
+- 云端构建工具单独锁定在 `tools/pages/`。使用 README 中的 Pages 构建命令，产物取 `dist/`。本机开发可继续使用便携工具。
+- 原 MiniMax 网站继续服务旧链接。需要独立更新该站时使用原节点 `470761308594374`。
 
 ## Security
 

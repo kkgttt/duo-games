@@ -102,7 +102,7 @@ export function mount(container, ctx) {
     const room = ctx.room()
     hud.setPlayers()
     hud.setLabel(room ? `第 ${room.round} 局` : '')
-    hud.setScore(room?.scores.host ?? 0, room?.scores.guest ?? 0)
+    hud.setRoleScores(room?.scores)
     hud.setTurn(state.over ? '你输了' : '消行攻击对手', !state.over)
     linesBox.textContent = String(state.lines)
     garbageBox.textContent = String(state.garbage)

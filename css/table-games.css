@@ -1,0 +1,283 @@
+.bridge-info,
+.ring-controls,
+.bridge-stage,
+.ring-stage {
+  border-radius: 13px;
+}
+.bridge-info {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 7px;
+  padding: 8px 12px;
+  background: #224a42;
+  color: #f7ecca;
+  font-size: 14px;
+}
+.bridge-info span {
+  color: #f7d59a;
+}
+.bridge-steps {
+  font-variant-numeric: tabular-nums;
+}
+.bridge-stage {
+  background: radial-gradient(ellipse at 50% 55%, #366459, #20423b);
+  border: 1px solid #344f40;
+  overflow: hidden;
+}
+.bridge-board {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-rows: repeat(5, minmax(0, 1fr));
+  max-height: 100%;
+  max-width: 100%;
+  padding: 6px;
+  gap: 4px;
+  background: #264e49;
+}
+.bridge-cell {
+  position: relative;
+  overflow: hidden;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  min-height: 0;
+  border-radius: 8px;
+  border: 1px solid #e9cb91;
+  background: #d3ae72;
+  color: #282e1f;
+  touch-action: manipulation;
+}
+.bridge-cell.guest {
+  color: #213949;
+  background: #91afbc;
+  border-color: #cddde2;
+}
+.bridge-cell:disabled {
+  opacity: 1;
+  cursor: default;
+}
+.bridge-cell:enabled:active {
+  transform: scale(0.94);
+}
+.bridge-cell.sea {
+  border: 0;
+  background: repeating-linear-gradient(
+    162deg,
+    transparent,
+    transparent 8px,
+    #75aa9445 9px,
+    transparent 11px
+  );
+}
+.bridge-marker {
+  position: absolute;
+  left: 3px;
+  top: 0;
+  font-size: clamp(9px, 2vw, 16px);
+  font-weight: 900;
+}
+.bridge-port {
+  position: absolute;
+  bottom: 1px;
+  right: 2px;
+  background: #fff1d4;
+  border-radius: 2px;
+  font-size: clamp(8px, 2vw, 13px);
+  font-weight: 800;
+}
+.bridge-port:empty {
+  display: none;
+}
+.bridge-arm {
+  position: absolute;
+  background: #536354;
+  box-shadow: inset 0 0 0 1px #1b332d40;
+}
+.is-lit .bridge-arm {
+  background: #ffec9c;
+}
+.arm-1,
+.arm-4 {
+  left: 39%;
+  width: 22%;
+  height: 52%;
+}
+.arm-1 {
+  top: 0;
+}
+.arm-4 {
+  bottom: 0;
+}
+.arm-2,
+.arm-8 {
+  top: 39%;
+  height: 22%;
+  width: 52%;
+}
+.arm-2 {
+  right: 0;
+}
+.arm-8 {
+  left: 0;
+}
+.table-note,
+.ring-note {
+  text-align: center;
+  font-size: 13px;
+  color: #4f5c4e;
+}
+.team-emblem {
+  margin: auto;
+  font-size: 56px;
+  color: #ad6a22;
+  line-height: 1.35;
+}
+.ring-stage {
+  border: 2px solid #65735b;
+  background: #e9ddbd;
+  overflow: hidden;
+}
+.ring-stage canvas {
+  width: 100%;
+  height: 100%;
+  position: absolute;
+  top: 0;
+  left: 0;
+  border-radius: 10px;
+  box-shadow: none;
+}
+.ring-controls {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+}
+.ring-pad {
+  position: relative;
+  overflow: hidden;
+  min-height: 49px;
+  width: min(90%, 330px);
+  border-radius: 13px;
+  color: #fff5de;
+  background: #2e5a4a;
+  border: 2px solid #254238;
+  font: 700 16px var(--font);
+  touch-action: none;
+  user-select: none;
+}
+.ring-pad:disabled {
+  background: #646c5e;
+}
+.ring-pad > span:last-child {
+  position: relative;
+  z-index: 1;
+}
+.ring-charge,
+.ring-charge i {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  pointer-events: none;
+}
+.ring-charge i {
+  background: #ad6136;
+  transform: scaleX(0);
+  transform-origin: left center;
+}
+@media (orientation: landscape) and (max-height: 560px) {
+  .bridge-info {
+    padding: 3px 9px;
+  }
+  .table-note,
+  .ring-note {
+    font-size: 12px;
+  }
+  .ring-controls {
+    flex-direction: row;
+    justify-content: center;
+    gap: 15px;
+  }
+  .ring-pad {
+    min-height: 44px;
+    width: 195px;
+  }
+}
+
+.bridge-stage {
+  background-color: #23483f;
+  background-image:
+    radial-gradient(ellipse at 22% 12%, #efd69f60 1px, transparent 1.8px),
+    radial-gradient(ellipse at 71% 67%, #efd69f45 1px, transparent 1.6px);
+  background-size:
+    62px 47px,
+    83px 73px;
+}
+.bridge-board {
+  border: 1px solid #aeaa7559;
+  border-radius: 12px;
+  background: #244d47;
+}
+.bridge-cell.sea {
+  background: repeating-linear-gradient(
+    163deg,
+    transparent,
+    transparent 12px,
+    #80ad962b 13px,
+    transparent 15px
+  );
+}
+.bridge-cell.sea .bridge-marker {
+  left: 42%;
+  top: 35%;
+  color: #e8c27b90;
+  font-size: 15px;
+}
+.bridge-cell:not(.sea) .bridge-marker {
+  left: 2px;
+  top: 2px;
+  display: grid;
+  place-items: center;
+  width: 17px;
+  height: 17px;
+  line-height: 1;
+  font-size: 14px;
+  border-radius: 50%;
+  background: #f8e7b9;
+  color: #58401f;
+}
+.bridge-cell.guest .bridge-marker {
+  background: #e4edf0;
+  color: #274859;
+}
+.bridge-port {
+  padding: 0 2px;
+  bottom: 1px;
+  right: 1px;
+  line-height: 1.35;
+  font-size: 10px;
+}
+.bridge-cell[data-edge='west'] {
+  border-left: 4px solid #eeb954;
+}
+.bridge-cell[data-edge='east'] {
+  border-right: 4px solid #eeb954;
+}
+.bridge-cell[data-edge='south'] {
+  border-bottom: 4px solid #eeb954;
+}
+.bridge-cell[data-edge='north'] {
+  border-top: 4px solid #eeb954;
+}
+.bridge-cell[data-port='lighthouse'] .bridge-port:before {
+  content: '';
+  display: inline-block;
+  width: 5px;
+  height: 10px;
+  margin: 0 2px -1px 0;
+  border-top: 2px solid #4e4f3b;
+  background: repeating-linear-gradient(0deg, #bd5031 0, #bd5031 3px, #fcdf9b 3px, #fcdf9b 6px);
+}

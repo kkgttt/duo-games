@@ -2,6 +2,8 @@
 .cache/
 node_modules/
 tools/.cache/
+dist/
+.wrangler/
 
 # 系统与编辑器杂项
 .DS_Store

@@ -11,6 +11,7 @@ import {dirname, join, resolve} from 'node:path'
 import {fileURLToPath} from 'node:url'
 
 const root = resolve(dirname(fileURLToPath(import.meta.url)), '..')
+const output = process.argv[2] ? resolve(process.argv[2]) : root
 
 const candidates = [
   process.env.ESBUILD,
@@ -33,12 +34,14 @@ const shared = ['--bundle', '--format=iife', '--target=es2017', '--charset=utf8'
 // 打包时通过 NODE_PATH 让 esbuild 能解析到
 const nodePath = resolve(root, '..', '.cache', 'node_modules')
 const env = {...process.env}
-if (existsSync(nodePath)) env.NODE_PATH = nodePath
+if (!env.NODE_PATH && existsSync(nodePath)) env.NODE_PATH = nodePath
 
 function build(entry, outfile) {
-  const result = spawnSync(bin, [entry, ...shared, '--outfile=' + outfile], {cwd: root, stdio: 'inherit', env})
+  const file = join(output, outfile)
+  const result = spawnSync(bin, [entry, ...shared, '--outfile=' + file], {cwd: root, stdio: 'inherit', env})
+  if (result.error) throw result.error
   if (result.status !== 0) process.exit(result.status ?? 1)
-  const size = statSync(join(root, outfile)).size
+  const size = statSync(file).size
   console.log(`${outfile} 已生成：${(size / 1024).toFixed(1)} KB`)
 }
 
