@@ -32,8 +32,10 @@ export function needsWord(link, state, {isHost, role}) {
 }
 
 /** 房主现在还要不要继续发词（画手是客人、还在画、还没收到确认） */
-export function hostShouldSendWord(state, {drawerIsGuest, acked}) {
+export function hostShouldSendWord(state, {drawerIsGuest, acked, requestedRound}) {
   if (!state || state.phase !== 'drawing') return false
-  if (!drawerIsGuest) return false
+  if (!drawerIsGuest || state.drawer !== 'guest') return false
+  // 只允许本轮画手补领，过期的补发请求也不能发出下轮题目。
+  if (requestedRound !== undefined) return requestedRound === state.round
   return !acked
 }

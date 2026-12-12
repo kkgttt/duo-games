@@ -77,6 +77,11 @@ export function step(sim, dt = STEP) {
 
   if (sim.pause > 0) {
     sim.pause = Math.max(0, sim.pause - dt)
+    // 第一球也要发出来，避免两边都在等球、练习陪练始终守门。
+    if (!sim.pause && !sim.puck.vx && !sim.puck.vy) {
+      sim.puck.vx = (Math.random() - 0.5) * 30
+      sim.puck.vy = Math.random() < 0.5 ? 45 : -45
+    }
     return events
   }
 
@@ -151,4 +156,14 @@ export function step(sim, dt = STEP) {
 export function snapshotOf(sim) {
   const {x, y, vx, vy} = sim.puck
   return {x, y, vx, vy, p: sim.pause > 0 ? 1 : 0}
+}
+
+/** 两边按同一次比分变化播进球。初始同步、重复状态、回房追分不重播。 */
+export function scorerOf(before, after) {
+  if (!before || !after) return null
+  const host = after.host - before.host
+  const guest = after.guest - before.guest
+  if (host === 1 && guest === 0) return 'host'
+  if (guest === 1 && host === 0) return 'guest'
+  return null
 }

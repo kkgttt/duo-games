@@ -6,11 +6,41 @@ export const TARGETS = [
   {name: '落日角', x: 0.16, y: 0.84},
   {name: '远帆岛', x: -0.04, y: 0.94}
 ]
+
+export const COURSES = [
+  {name: '海湾码头', targets: TARGETS},
+  {
+    name: '青竹庭院',
+    targets: [
+      {name: '石阶', x: 0.17, y: 0.47},
+      {name: '竹影', x: -0.27, y: 0.58},
+      {name: '小池', x: 0.04, y: 0.76},
+      {name: '廊下', x: 0.39, y: 0.68},
+      {name: '望月亭', x: -0.33, y: 0.89}
+    ]
+  },
+  {
+    name: '落日沙丘',
+    targets: [
+      {name: '风纹', x: -0.19, y: 0.42},
+      {name: '驼铃', x: 0.3, y: 0.51},
+      {name: '绿洲', x: -0.39, y: 0.65},
+      {name: '赤岩', x: -0.16, y: 0.81},
+      {name: '落日峰', x: 0.43, y: 0.88}
+    ]
+  }
+]
+
+export function courseFor(variant) {
+  return Number.isInteger(variant) && COURSES[variant] ? COURSES[variant] : COURSES[0]
+}
+
 export const MAX_ANGLE = 0.64
 export const RADII = [0.065, 0.135, 0.215]
 
-export function createState(roundId = 0) {
-  return {t: 'rings', roundId, seq: 0, score: {host: 0, guest: 0}, shots: [], winner: null}
+export function createState(roundId = 0, variant = 0) {
+  if (!Number.isInteger(variant) || !COURSES[variant]) variant = 0
+  return {t: 'rings', roundId, variant, seq: 0, score: {host: 0, guest: 0}, shots: [], winner: null}
 }
 
 export function roleAt(seq) {
@@ -57,12 +87,13 @@ export function applyShot(state, role, move) {
   )
     return state
   const target = Math.floor(state.seq / 2)
+  const {targets} = courseFor(state.variant)
   const point = landing(angle, power)
-  const points = scoreShot(TARGETS[target], point)
+  const points = scoreShot(targets[target], point)
   const score = {...state.score, [role]: state.score[role] + points}
   const seq = state.seq + 1
   const winner =
-    seq === TARGETS.length * 2
+    seq === targets.length * 2
       ? score.host === score.guest
         ? 'draw'
         : score.host > score.guest

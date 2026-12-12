@@ -15,7 +15,7 @@ import {
   winnerOf,
   guesserOf
 } from '../js/games/drawguess/logic.js'
-import {WORDS, pickWord} from '../js/games/drawguess/words.js'
+import {WORDS, pickWord, createWordPicker} from '../js/games/drawguess/words.js'
 import {
   createWordLink,
   onState as linkOnState,
@@ -185,4 +185,24 @@ test('拿词：房主在画手确认前持续重发，确认后停止', () => {
   assert.equal(hostShouldSendWord(drawing(2, 'host'), {drawerIsGuest: false, acked: false}), false, '画手是房主自己')
   assert.equal(hostShouldSendWord({phase: 'roundEnd', round: 2}, {drawerIsGuest: true, acked: false}), false)
   assert.equal(hostShouldSendWord(null, {drawerIsGuest: true, acked: false}), false)
+})
+
+test('120 个不同的题目，连续换局仍不重复最近 20 题', () => {
+  assert.equal(WORDS.length, 120)
+  assert.equal(new Set(WORDS.map(item => item.w)).size, 120)
+  const pick = createWordPicker()
+  const history = []
+  for (let i = 0; i < 500; i++) {
+    const {w} = pick()
+    assert.ok(!history.slice(-20).includes(w))
+    history.push(w)
+  }
+})
+
+test('补发也只给本轮画手，不能把答案发给猜手或响应上回合的请求', () => {
+  const request = {drawerIsGuest: true, acked: true, requestedRound: 2}
+  assert.equal(hostShouldSendWord(drawing(2, 'host'), request), false)
+  assert.equal(hostShouldSendWord(drawing(3), request), false)
+  assert.equal(hostShouldSendWord(drawing(2), request), true)
+  assert.equal(hostShouldSendWord({...drawing(2), phase: 'roundEnd'}, request), false)
 })

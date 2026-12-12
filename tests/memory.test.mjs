@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {COLS, ROWS, PAIRS, createState, flip, canFlip, noteFor} from '../js/games/memory/logic.js'
+import {THEMES, paintCard} from '../js/games/memory/cards.js'
 import {chooseFlip} from '../js/games/memory/bot.js'
 
 // 16 张牌：0/4、1/5、2/6、3/7、8/12、9/13、10/14、11/15 分别是同一对
@@ -220,4 +221,52 @@ test('人机：把记得的牌都用上，一整局能正常打完', () => {
   }
   assert.ok(state.winner, '牌总会翻完')
   assert.equal(state.score.host + state.score.guest, PAIRS)
+})
+
+test('房主的三套图案只改变牌面，保留相同的配对位置、得分和人机选择', () => {
+  const rng = () => 0.31
+  const original = createState({first: 'guest', rng})
+  assert.equal(original.variant, 0)
+  assert.equal(createState({variant: 13}).variant, 0)
+  for (const variant of [0, 1, 2]) {
+    let state = createState({first: 'guest', variant, rng})
+    assert.deepEqual(state.deck, original.deck)
+    assert.equal(chooseFlip(state, 'guest', new Map(), rng), chooseFlip(original, 'guest', new Map(), rng))
+    for (let id = 0; id < PAIRS; id++) {
+      state = flipOk(state, 'guest', state.deck.indexOf(id)).state
+      state = flipOk(state, 'guest', state.deck.lastIndexOf(id)).state
+      assert.equal(state.variant, variant)
+      assert.equal(state.score.guest, id + 1)
+    }
+    assert.equal(state.winner, 'guest')
+  }
+})
+
+test('水果、海岸、星空有 24 个不同的牌面名称和绘制指令', t => {
+  const old = globalThis.Path2D
+  globalThis.Path2D = class {
+    constructor(path) { this.path = path }
+    arc(...values) { this.path = values }
+  }
+  t.after(() => {
+    if (old === undefined) delete globalThis.Path2D
+    else globalThis.Path2D = old
+  })
+  const drawings = new Set()
+  for (const [variant, theme] of THEMES.entries()) {
+    assert.equal(theme.faces.length, PAIRS)
+    for (let id = 0; id < PAIRS; id++) {
+      const marks = []
+      const ctx = {
+        setTransform() {}, clearRect() {}, save() {}, restore() {}, translate() {}, rotate() {}, scale() {},
+        fill(shape) { marks.push([this.fillStyle, shape.path]) },
+        stroke(shape) { marks.push([this.strokeStyle, shape.path]) }
+      }
+      paintCard({getContext: () => ctx, width: 120, height: 120}, variant, id)
+      assert.ok(marks.length > 2)
+      drawings.add(JSON.stringify(marks))
+    }
+  }
+  assert.equal(drawings.size, 24)
+  assert.equal(new Set(THEMES.flatMap(theme => theme.faces)).size, 24)
 })

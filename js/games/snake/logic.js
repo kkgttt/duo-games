@@ -37,11 +37,11 @@ export function createSim({rng = Math.random} = {}) {
   const sim = {
     snakes: {
       host: makeSnake(
-        Array.from({length: START_LEN}, (_, i) => [5 - i, mid]),
+        Array.from({length: START_LEN}, (_, i) => [3 - i, mid + 4]),
         'right'
       ),
       guest: makeSnake(
-        Array.from({length: START_LEN}, (_, i) => [COLS - 6 + i, mid]),
+        Array.from({length: START_LEN}, (_, i) => [COLS - 4 + i, mid - 4]),
         'left'
       )
     },
@@ -53,9 +53,10 @@ export function createSim({rng = Math.random} = {}) {
     reason: '',
     rng
   }
-  while (sim.foods.length < FOOD_COUNT) {
-    if (!spawnFood(sim)) break
-  }
+  // 两条起跑线错开。第一对果子与出生点中心对称，离直线路径一至三格。
+  const x = 6 + Math.floor(rng() * 5)
+  const y = mid + 1 + Math.floor(rng() * 3)
+  sim.foods.push([x, y], [COLS - 1 - x, ROWS - 1 - y])
   return sim
 }
 
@@ -247,4 +248,11 @@ export function parseSnapshot(data) {
     reason: data.r || '',
     rng: Math.random
   }
+}
+
+/** 撞墙时 tick 不增加，终局仍须接收一次。丢弃迟到和重复的帧。 */
+export function acceptSnapshot(current, data) {
+  const next = parseSnapshot(data)
+  if (!next || current.over || next.tick < current.tick || (next.tick === current.tick && !next.over)) return null
+  return next
 }

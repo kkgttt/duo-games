@@ -314,7 +314,7 @@
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
+  html:not([data-motion='full']) * {
     animation-duration: 0.01ms !important;
     transition-duration: 0.01ms !important;
   }

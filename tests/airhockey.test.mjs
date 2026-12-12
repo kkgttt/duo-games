@@ -5,10 +5,30 @@ import {
   WIN_SCORE,
   createSim,
   step,
+  scorerOf,
   setPaddle,
   clampPaddle,
   snapshotOf
 } from '../js/games/airhockey/logic.js'
+
+test('首次等待后自动发球，双方无需主动到中线抢球', () => {
+  const sim = createSim()
+  for (let i = 0; i < 60; i++) step(sim)
+  assert.notEqual(sim.puck.y, TABLE.h / 2)
+  assert.ok(Math.abs(sim.puck.vy) > 0)
+})
+
+test('得分与失分都用比分差定位进球方，首次同步和重发不触发', () => {
+  const a = {host: 2, guest: 1}
+  const b = {host: 3, guest: 1}
+  const c = {host: 3, guest: 2}
+  assert.equal(scorerOf(a, b), 'host')
+  assert.equal(scorerOf(b, c), 'guest')
+  assert.equal(scorerOf(null, b), null)
+  assert.equal(scorerOf(b, b), null)
+  assert.equal(scorerOf(c, a), null)
+  assert.equal(scorerOf(a, c), null)
+})
 
 function runningSim() {
   const sim = createSim()

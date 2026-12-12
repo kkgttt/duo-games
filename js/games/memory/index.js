@@ -1,5 +1,6 @@
 import {createState, flip, canFlip, noteFor} from './logic.js'
 import {createMemoryView} from './view.js'
+import {THEMES} from './cards.js'
 import {createMemoryBot} from './bot.js'
 import {createHud, createCountdown, createLoop, fitBox} from '../../core/gamekit.js'
 import {el} from '../../core/ui.js'
@@ -7,7 +8,8 @@ import {el} from '../../core/ui.js'
 export function createInitial(ctx) {
   // 准备阶段双方同意交换先后手后，房间状态里的 first 会变成 'guest'
   const first = ctx?.room?.()?.first === 'guest' ? 'guest' : 'host'
-  return createState({first})
+  const variant = ctx?.room?.()?.variant
+  return createState({first, variant})
 }
 
 export function mount(container, ctx) {
@@ -36,7 +38,7 @@ export function mount(container, ctx) {
   function updateHud() {
     const room = ctx.room()
     hud.setPlayers()
-    hud.setLabel(room ? `第 ${room.round} 局 · 配对多者胜` : '')
+    hud.setLabel(room ? `${THEMES[state?.variant]?.name ?? THEMES[0].name} · 第${room.round}局` : '')
     hud.setScore(state?.score?.[myRole] ?? 0, state?.score?.[theirRole] ?? 0)
     if (!state) return hud.setTurn('等待中', false)
     if (state.winner) {
@@ -45,7 +47,7 @@ export function mount(container, ctx) {
     }
     hud.setTurn(myTurn() ? '轮到你' : '对方翻牌中', myTurn())
     tip.textContent = myTurn()
-      ? '翻两张牌：图案一样就得分并继续翻，不一样就换对方'
+      ? '两张相同得 1 分，配对成功可以继续翻'
       : '等对方翻牌…'
   }
 
@@ -61,7 +63,6 @@ export function mount(container, ctx) {
   function requestFlip(index) {
     if (!myTurn() || pending >= 0) return
     if (!canFlip(state, myRole, index).ok) return
-    ctx.audio.play('move')
     if (ctx.isHost) {
       hostFlip(myRole, index)
     } else {
@@ -99,7 +100,10 @@ export function mount(container, ctx) {
       clearTimeout(pendingTimer)
       view.update(next)
       const event = eventOf(prev, next)
-      if (event === 'match') {
+      if (event === 'match' || event === 'win') {
+        for (const rect of view.matchedRects(prev, next)) {
+          ctx.fx.burst(rect.left + rect.width / 2, rect.top + rect.height / 2, '#eba92e', 6, 'star')
+        }
         ctx.audio.play('correct')
         ctx.haptics.buzz(14)
       } else if (event === 'miss') {
