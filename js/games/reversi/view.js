@@ -1,8 +1,23 @@
 import {SIZE, EMPTY, BLACK, WHITE, inBounds, legalMoves, stoneOf} from './logic.js'
 import {fitCanvas} from '../../core/gamekit.js'
+import {drawStone, dropScale} from '../gomoku/stones.js'
+
+const FLIP_MS = 185
+
+// 同一条线上由近及远地翻面，斜向的每一格也只算一步。
+export function flipWave([r, c], flipped) {
+  const wave = new Map()
+  for (const index of flipped) {
+    const dr = Math.floor(index / SIZE) - r
+    const dc = index % SIZE - c
+    const step = Math.max(Math.abs(dr), Math.abs(dc))
+    wave.set(index, {angle: Math.atan2(dr, dc), delay: step * 45})
+  }
+  return wave
+}
 
 // 黑白棋棋盘绘制（Canvas 2D）。只负责画，不负责规则。
-export function createReversiView(canvas) {
+export function createReversiView(canvas, fx = {}, onBeat = () => {}) {
   let state = null
   let pending = null
   let hover = null
@@ -10,13 +25,13 @@ export function createReversiView(canvas) {
   let anim = null
   let metrics = null
 
-  const ANIM_MS = 280
+  let hints = []
 
   function computeMetrics(w, h) {
     const size = Math.min(w, h)
     const pad = size * 0.05
     const cell = (size - pad * 2) / SIZE
-    return {size, pad, cell, ox: (w - size) / 2 + pad, oy: (h - size) / 2 + pad}
+    return {size, pad, cell, ox: (w - size) / 2 + pad + cell / 2, oy: (h - size) / 2 + pad + cell / 2}
   }
 
   function cellCenter(r, c) {
@@ -24,148 +39,95 @@ export function createReversiView(canvas) {
     return [metrics.ox + c * metrics.cell, metrics.oy + r * metrics.cell]
   }
 
-  function roundRect(ctx, x, y, w, h, radius) {
-    ctx.beginPath()
-    ctx.moveTo(x + radius, y)
-    ctx.arcTo(x + w, y, x + w, y + h, radius)
-    ctx.arcTo(x + w, y + h, x, y + h, radius)
-    ctx.arcTo(x, y + h, x, y, radius)
-    ctx.arcTo(x, y, x + w, y, radius)
-    ctx.closePath()
-  }
-
-  function drawStone(ctx, x, y, radius, stone, alpha = 1, scale = 1) {
-    const r = radius * scale
-    if (r < 0.5) return
-    ctx.save()
-    ctx.globalAlpha = alpha
-    ctx.shadowColor = 'rgba(0,0,0,.5)'
-    ctx.shadowBlur = radius * 0.55
-    ctx.shadowOffsetY = radius * 0.18
-    const grad = ctx.createRadialGradient(x - r * 0.35, y - r * 0.4, r * 0.1, x, y, r)
-    if (stone === BLACK) {
-      grad.addColorStop(0, '#5a6bc4')
-      grad.addColorStop(0.5, '#1b2350')
-      grad.addColorStop(1, '#0a0e26')
-    } else {
-      grad.addColorStop(0, '#ffffff')
-      grad.addColorStop(0.6, '#e8edff')
-      grad.addColorStop(1, '#b4bff0')
-    }
-    ctx.fillStyle = grad
-    ctx.beginPath()
-    ctx.arc(x, y, r, 0, Math.PI * 2)
-    ctx.fill()
-    // 果冻质感：外圈一道细高光 + 左上角一块镜面反光
-    ctx.shadowColor = 'transparent'
-    ctx.shadowBlur = 0
-    ctx.shadowOffsetY = 0
-    ctx.strokeStyle = stone === BLACK ? 'rgba(255,255,255,.22)' : 'rgba(255,255,255,.9)'
-    ctx.lineWidth = Math.max(1, r * 0.07)
-    ctx.beginPath()
-    ctx.arc(x, y, r * 0.94, 0, Math.PI * 2)
-    ctx.stroke()
-    ctx.fillStyle = stone === BLACK ? 'rgba(255,255,255,.28)' : 'rgba(255,255,255,.95)'
-    ctx.beginPath()
-    ctx.ellipse(x - r * 0.3, y - r * 0.38, r * 0.3, r * 0.17, -0.5, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.restore()
-  }
-
-  /** 这一手的动画缩放：新落的子弹一下，被翻的子转一圈 */
-  function animScale(r, c, now) {
-    if (!anim) return 1
-    const t = Math.min(1, (now - anim.start) / ANIM_MS)
-    if (t >= 1) return 1
-    if (anim.lastMove && r === anim.lastMove[0] && c === anim.lastMove[1]) {
-      return 0.45 + 0.55 * (1 - Math.pow(1 - t, 3))
-    }
-    if (anim.flipped.indexOf(r * SIZE + c) >= 0) {
-      return Math.abs(Math.cos(t * Math.PI))
-    }
-    return 1
-  }
-
   function draw(now = performance.now()) {
     const {w, h, ctx} = fitCanvas(canvas)
     metrics = computeMetrics(w, h)
-    const {cell, ox, oy, size, pad} = metrics
-    ctx.clearRect(0, 0, w, h)
-
-    // 棋盘底：绿色果冻板 + 顶部柔光 + 外发光
-    const boardX = ox - pad
-    const boardY = oy - pad
-    const boardSize = size + pad * 2
-    const radius = cell * 0.85
-    const bg = ctx.createLinearGradient(boardX, boardY, boardX + boardSize, boardY + boardSize)
-    bg.addColorStop(0, '#43b87c')
-    bg.addColorStop(0.55, '#258a58')
-    bg.addColorStop(1, '#14603c')
-    ctx.save()
-    ctx.shadowColor = 'rgba(0,0,0,.55)'
-    ctx.shadowBlur = 26
-    roundRect(ctx, boardX, boardY, boardSize, boardSize, radius)
+    const {cell, size, pad} = metrics
+    const left = (w - size) / 2 + pad
+    const top = (h - size) / 2 + pad
+    const edge = size - pad * 2
+    const bg = ctx.createLinearGradient(left, top, left + edge, top + edge)
+    bg.addColorStop(0, '#52997a')
+    bg.addColorStop(1, '#276953')
+    ctx.fillStyle = '#174c40'
+    ctx.fillRect(0, 0, w, h)
     ctx.fillStyle = bg
-    ctx.fill()
-    ctx.restore()
-    const sheen = ctx.createLinearGradient(0, boardY, 0, boardY + boardSize * 0.5)
-    sheen.addColorStop(0, 'rgba(255,255,255,.18)')
-    sheen.addColorStop(1, 'rgba(255,255,255,0)')
-    ctx.save()
-    roundRect(ctx, boardX, boardY, boardSize, boardSize, radius)
-    ctx.clip()
-    ctx.fillStyle = sheen
-    ctx.fillRect(boardX, boardY, boardSize, boardSize * 0.5)
-    ctx.restore()
-
-    // 格线
-    ctx.strokeStyle = 'rgba(255,255,255,.28)'
-    ctx.lineWidth = 1
+    ctx.fillRect(left, top, edge, edge)
+    ctx.strokeStyle = '#dbba77'
+    ctx.lineWidth = Math.max(1.2, pad * 0.12)
+    ctx.strokeRect(left - pad * 0.4, top - pad * 0.4, edge + pad * 0.8, edge + pad * 0.8)
+    ctx.strokeStyle = '#1c5144'
+    ctx.lineWidth = Math.max(1, cell * 0.026)
     ctx.beginPath()
-    for (let i = 0; i < SIZE; i++) {
+    for (let i = 0; i <= SIZE; i++) {
       const offset = i * cell
-      ctx.moveTo(ox + offset, oy)
-      ctx.lineTo(ox + offset, oy + (SIZE - 1) * cell)
-      ctx.moveTo(ox, oy + offset)
-      ctx.lineTo(ox + (SIZE - 1) * cell, oy + offset)
+      ctx.moveTo(left + offset, top)
+      ctx.lineTo(left + offset, top + edge)
+      ctx.moveTo(left, top + offset)
+      ctx.lineTo(left + edge, top + offset)
     }
     ctx.stroke()
-
-    if (!state) return
-    const stoneRadius = cell * 0.42
-
-    // 可落子点提示：轮到谁就画谁的点
-    if (!state.winner && state.turn === role) {
-      const mine = stoneOf(role, state.first)
-      for (const [r, c] of legalMoves(state, role)) {
-        const [x, y] = cellCenter(r, c)
-        ctx.save()
-        ctx.shadowColor = mine === BLACK ? 'rgba(10,14,38,.6)' : 'rgba(255,255,255,.55)'
-        ctx.shadowBlur = cell * 0.22
-        ctx.fillStyle = mine === BLACK ? 'rgba(16,22,54,.5)' : 'rgba(255,255,255,.55)'
+    ctx.fillStyle = '#163f37'
+    for (const r of [2, 6]) {
+      for (const c of [2, 6]) {
         ctx.beginPath()
-        ctx.arc(x, y, cell * 0.2, 0, Math.PI * 2)
+        ctx.arc(left + c * cell, top + r * cell, cell * 0.072, 0, Math.PI * 2)
         ctx.fill()
+      }
+    }
+    if (!state) return
+    const stoneRadius = cell * 0.4
+    const elapsed = anim ? now - anim.start : Infinity
+    if (anim && (document.hidden || elapsed >= anim.duration)) anim = null
+    if (anim && anim.beats[0] <= elapsed) {
+      // 同时翻转的多条线共享一个节拍，掉帧时跳过积压的拍子。
+      while (anim.beats[0] <= elapsed) anim.beats.shift()
+      onBeat()
+    }
+
+    for (const [r, c] of hints) {
+      const [x, y] = cellCenter(r, c)
+      ctx.beginPath()
+      ctx.arc(x, y, cell * 0.2, 0, Math.PI * 2)
+      ctx.fillStyle = 'rgba(248,234,159,.18)'
+      ctx.strokeStyle = '#fff1a6'
+      ctx.lineWidth = Math.max(1.5, cell * 0.04)
+      ctx.fill()
+      ctx.stroke()
+      ctx.beginPath()
+      ctx.arc(x, y, cell * 0.064, 0, Math.PI * 2)
+      ctx.fillStyle = '#fff7ca'
+      ctx.fill()
+    }
+
+    for (let index = 0; index < state.board.length; index++) {
+      const stone = state.board[index]
+      if (stone === EMPTY) continue
+      const r = Math.floor(index / SIZE)
+      const c = index % SIZE
+      const [x, y] = cellCenter(r, c)
+      const flip = !fx.reduced && anim?.wave.get(index)
+      if (flip && elapsed < flip.delay + FLIP_MS) {
+        const t = Math.max(0, (elapsed - flip.delay) / FLIP_MS)
+        ctx.save()
+        ctx.translate(x, y - cell * 0.08 * Math.sin(Math.PI * t))
+        ctx.rotate(flip.angle)
+        ctx.scale(Math.max(0.08, Math.abs(Math.cos(Math.PI * t))), 1)
+        ctx.rotate(-flip.angle)
+        drawStone(ctx, 0, 0, stoneRadius, t < 0.5 ? stone === WHITE : stone === BLACK)
         ctx.restore()
+      } else {
+        const last = !fx.reduced && anim && r === anim.lastMove[0] && c === anim.lastMove[1]
+        drawStone(ctx, x, y, stoneRadius * (last ? dropScale(elapsed) : 1), stone === BLACK)
       }
     }
 
-    // 棋子
-    for (let r = 0; r < SIZE; r++) {
-      for (let c = 0; c < SIZE; c++) {
-        const stone = state.board[r * SIZE + c]
-        if (stone === EMPTY) continue
-        const [x, y] = cellCenter(r, c)
-        drawStone(ctx, x, y, stoneRadius, stone, 1, animScale(r, c, now))
-      }
-    }
-
-    // 上一手标记（带光晕）
+    // 上一手标记
     if (state.lastMove) {
       const [x, y] = cellCenter(state.lastMove[0], state.lastMove[1])
       ctx.save()
       ctx.shadowColor = '#ffcb5c'
-      ctx.shadowBlur = cell * 0.5
+      ctx.shadowBlur = cell * 0.12
       ctx.strokeStyle = '#ffcb5c'
       ctx.lineWidth = Math.max(2, cell * 0.09)
       ctx.beginPath()
@@ -179,7 +141,7 @@ export function createReversiView(canvas) {
     if (ghost && !state.winner && state.board[ghost[0] * SIZE + ghost[1]] === EMPTY) {
       const [x, y] = cellCenter(ghost[0], ghost[1])
       const stone = stoneOf(state.turn, state.first)
-      drawStone(ctx, x, y, stoneRadius, stone, pending ? 0.55 : 0.3)
+      drawStone(ctx, x, y, stoneRadius, stone === BLACK, pending ? 0.55 : 0.3)
     }
   }
 
@@ -191,8 +153,6 @@ export function createReversiView(canvas) {
     const c = Math.round((x - metrics.ox) / metrics.cell)
     const r = Math.round((y - metrics.oy) / metrics.cell)
     if (!inBounds(r, c)) return null
-    const [cx, cy] = cellCenter(r, c)
-    if (Math.hypot(x - cx, y - cy) > metrics.cell * 0.48) return null
     return [r, c]
   }
 
@@ -201,22 +161,35 @@ export function createReversiView(canvas) {
     cellFromEvent,
     cellCenter,
     setState(next) {
+      if (state?.moves !== next.moves) {
+        anim = null
+        pending = null
+        hover = null
+      }
       state = next
+      hints = !state.winner && state.turn === role ? legalMoves(state, role) : []
     },
     setPending(cell) {
+      if (!pending && !cell) return
       pending = cell
+      draw()
     },
     setHover(cell) {
+      if (hover?.[0] === cell?.[0] && hover?.[1] === cell?.[1]) return
       hover = cell
+      draw()
     },
     setRole(next) {
       role = next === 'guest' ? 'guest' : 'host'
     },
     animate(lastMove, flipped) {
-      anim = {start: performance.now(), lastMove, flipped: flipped || []}
+      const wave = flipWave(lastMove, flipped || [])
+      const delays = [...new Set(Array.from(wave.values(), (item) => item.delay))].sort((a, b) => a - b)
+      const duration = Math.max(205, Math.max(0, ...delays) + FLIP_MS)
+      anim = {start: performance.now(), lastMove, wave, duration, beats: delays.map((delay) => delay + 80)}
     },
     isAnimating() {
-      return Boolean(anim && performance.now() - anim.start < ANIM_MS)
+      return Boolean(anim)
     }
   }
 }

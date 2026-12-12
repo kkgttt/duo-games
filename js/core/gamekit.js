@@ -94,6 +94,13 @@ export function createLoop(fn) {
 
 /** 顶部信息条：自己 / 对手 / 中间状态 */
 export function createHud(ctx) {
+  const update = (node, value, pulse = false) => {
+    if (node.textContent === String(value)) return
+    node.textContent = String(value)
+    if (pulse && !ctx.fx?.reduced) node.animate?.([
+      {transform: 'scale(1)'}, {transform: 'scale(1.22)', color: '#d96839'}, {transform: 'scale(1)'}
+    ], {duration: 260, easing: 'ease-out'})
+  }
   const meAvatar = el('div', {class: 'avatar avatar--sm'}, '🙂')
   const meName = el('div', {class: 'hud__name'}, '我')
   const meScore = el('div', {class: 'hud__score'}, '0')
@@ -128,23 +135,23 @@ export function createHud(ctx) {
       }
     },
     setScore(mine, theirs) {
-      meScore.textContent = String(mine)
-      otherScore.textContent = String(theirs)
+      update(meScore, mine, true)
+      update(otherScore, theirs, true)
     },
     setRoleScores(scores) {
       const other = ctx.role === 'guest' ? 'host' : 'guest'
       this.setScore(scores?.[ctx.role] ?? 0, scores?.[other] ?? 0)
     },
     setLabel(text) {
-      label.textContent = text
+      update(label, text)
     },
     setTurn(text, mine) {
-      pill.textContent = text
+      update(pill, text, mine)
       pill.classList.toggle('turn-pill--mine', Boolean(mine))
     },
     setTimer(text) {
-      timer.textContent = text
-      timer.hidden = !text
+      update(timer, text)
+      if (timer.hidden !== !text) timer.hidden = !text
     },
     destroy() {
       node.remove()
@@ -163,10 +170,14 @@ export function createCountdown(ctx, container) {
   function update() {
     const st = ctx.room()
     const waiting = st && st.phase === 'countdown' && !ctx.live()
-    node.hidden = !waiting
-    if (!waiting) return
+    if (node.hidden !== !waiting) node.hidden = !waiting
+    if (!waiting) {
+      if (shown && ctx.live()) ctx.audio.play('start')
+      shown = ''
+      return
+    }
     const remain = st.startedAt - ctx.now()
-    const text = remain > 0 ? String(Math.ceil(remain / 1000)) : '开始！'
+    const text = remain > 0 ? String(Math.min(3, Math.ceil(remain / 1000))) : '开始！'
     if (text === shown) return
     shown = text
     num.textContent = text
@@ -189,7 +200,7 @@ export function createCountdown(ctx, container) {
 }
 
 /** 画布内某个位置爆开粒子 */
-export function burstAt(ctx, canvas, x, y, color) {
+export function burstAt(ctx, canvas, x, y, color, count, kind) {
   const rect = canvas.getBoundingClientRect()
-  ctx.fx.burst(rect.left + (x / canvas.width) * rect.width, rect.top + (y / canvas.height) * rect.height, color)
+  ctx.fx.burst(rect.left + (x / canvas.width) * rect.width, rect.top + (y / canvas.height) * rect.height, color, count, kind)
 }

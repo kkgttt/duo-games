@@ -6,9 +6,6 @@ export const COLS = 4
 export const ROWS = 4
 export const PAIRS = 8
 
-/** 牌面（自己的静态表情，不含用户内容） */
-export const FACES = ['🍎', '🍊', '🍋', '🍇', '🍉', '🍓', '🍒', '🥝']
-
 export const ROLES = ['host', 'guest']
 
 function shuffle(list, rng) {
@@ -26,12 +23,13 @@ function shuffle(list, rng) {
  * 新开一局。first: 'host' | 'guest'（谁先翻）。
  * deck[i] 是第 i 张牌的图案编号（0..PAIRS-1），matched[i] / open 记录状态。
  */
-export function createState({first = 'host', rng = Math.random} = {}) {
+export function createState({first = 'host', variant = 0, rng = Math.random} = {}) {
   const deck = []
   for (let value = 0; value < PAIRS; value++) deck.push(value, value)
   const size = COLS * ROWS
   return {
     t: 'memory',
+    variant: variant === 1 || variant === 2 ? variant : 0,
     cols: COLS,
     rows: ROWS,
     deck: shuffle(deck, rng),

@@ -6,7 +6,7 @@ const colorOf = (type) => PALETTE[COLORS[type]] || '#888'
 
 function cellRect(ctx, x, y, size, color, alpha = 1) {
   const inset = size * 0.06
-  const r = Math.max(1.5, size * 0.22)
+  const r = size * 0.17
   ctx.save()
   ctx.globalAlpha = alpha
   ctx.fillStyle = color
@@ -21,7 +21,14 @@ function cellRect(ctx, x, y, size, color, alpha = 1) {
   ctx.arcTo(px, py, px + s, py, r)
   ctx.closePath()
   ctx.fill()
-  // 果冻质感：顶部一条高光 + 底部一条暗边
+  ctx.lineWidth = size * 0.064
+  ctx.strokeStyle = '#273f39'
+  ctx.stroke()
+  // 木块的亮边和底边，缩略棋盘只保留轮廓。
+  if (size < 8) {
+    ctx.restore()
+    return
+  }
   ctx.fillStyle = 'rgba(255,255,255,.34)'
   ctx.fillRect(px + s * 0.16, py + s * 0.12, s * 0.68, s * 0.13)
   ctx.fillStyle = 'rgba(0,0,0,.18)'
@@ -41,9 +48,9 @@ export function renderBoard(canvas, view, {ghost = true} = {}) {
   ctx.clearRect(0, 0, w, h)
 
   // 背景与网格
-  ctx.fillStyle = 'rgba(14,20,48,.78)'
+  ctx.fillStyle = '#fff8e6'
   ctx.fillRect(ox, oy, cell * COLS, cell * ROWS)
-  ctx.strokeStyle = 'rgba(255,255,255,.08)'
+  ctx.strokeStyle = '#e6dfc9'
   ctx.lineWidth = 1
   ctx.beginPath()
   for (let c = 1; c < COLS; c++) {
@@ -55,6 +62,9 @@ export function renderBoard(canvas, view, {ghost = true} = {}) {
     ctx.lineTo(ox + cell * COLS, oy + r * cell)
   }
   ctx.stroke()
+  ctx.strokeStyle = '#496754'
+  ctx.lineWidth = ghost ? 2 : 1
+  ctx.strokeRect(ox, oy, cell * COLS, cell * ROWS)
 
   if (!view) return {cell, ox, oy}
 
@@ -71,7 +81,6 @@ export function renderBoard(canvas, view, {ghost = true} = {}) {
     if (ghost) {
       // 落点虚影
       let y = cur.y
-      const probe = {...cur}
       const fits = (yy) =>
         !PIECES[cur.type][cur.rot].some(([px, py]) => {
           const x = cur.x + px
@@ -83,10 +92,9 @@ export function renderBoard(canvas, view, {ghost = true} = {}) {
         for (const [px, py] of PIECES[cur.type][cur.rot]) {
           const ty = y + py
           if (ty < 0) continue
-          cellRect(ctx, ox + (cur.x + px) * cell, oy + ty * cell, cell, colorOf(cur.type), 0.22)
+          cellRect(ctx, ox + (cur.x + px) * cell, oy + ty * cell, cell, colorOf(cur.type), 0.38)
         }
       }
-      void probe
     }
     for (const [x, y] of cellsOf(cur)) {
       if (y < 0) continue

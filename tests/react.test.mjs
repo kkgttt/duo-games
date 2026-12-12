@@ -15,6 +15,23 @@ import {
   noteFor
 } from '../js/games/react/logic.js'
 import {BOT_REACTION, planBuzz, pressesBomb} from '../js/games/react/bot.js'
+import {createInitial} from '../js/games/react/index.js'
+
+test('第一轮从倒计时完成后随机等待，不能提前亮灯', () => {
+  const startedAt = 4200
+  const state = createInitial({now: () => 1000, room: () => ({startedAt})})
+  assert.ok(state.goAt >= startedAt + MIN_WAIT_MS && state.goAt <= startedAt + MAX_WAIT_MS)
+  assert.equal(isGo(state, startedAt), false)
+})
+
+test('炸弹扣到负分时，抢跑不能把分数升回零', () => {
+  const state = waiting(() => 0, 'bomb')
+  const next = buzzOk(state, 'guest', state.goAt + 200).state
+  const early = buzzOk(next, 'guest', next.goAt - 100).state
+  assert.equal(early.score.guest, -1)
+  assert.equal(early.last.deducted, false)
+  assert.equal(early.last.ms, -100)
+})
 
 /** 亮灯前的一局：现在 1000，灯在 1000 + MIN_WAIT_MS 亮；kind 不写就固定绿灯 */
 function waiting(rng = () => 0, kind = 'go') {

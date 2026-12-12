@@ -112,6 +112,8 @@ export class Session {
       phase: 'lobby',
       game: gameId,
       coopLevel: progress?.coopLevel || 0,
+      variant: progress?.variant || 0,
+      contentVersion: 2,
       round: progress?.round || 1,
       scores: progress?.scores || {host: 0, guest: 0},
       hostId: net.selfId,
@@ -139,7 +141,7 @@ export class Session {
 
   async publishProfile() {
     const name = (store.get('name') || '').trim() || '玩家'
-    await this.net.profile.set({name, avatar: store.get('avatar') || '🦊', ready: false})
+    await this.net.profile.set({name, avatar: store.get('avatar') || '🦊', contentVersion: 2, ready: false})
   }
 
   /* ---------- 派生数据 ---------- */
@@ -352,7 +354,8 @@ export class Session {
     if (!this.isHost && next.phase === 'countdown' && next.countdownMs) {
       this.skew = next.startedAt - Date.now() - next.countdownMs
     }
-    if (!this.isHost && prev && (prev.game !== next.game || prev.round !== next.round)) {
+    if (!this.isHost && prev && (prev.game !== next.game || prev.round !== next.round ||
+        (next.phase === 'lobby' && prev.phase === 'matchEnd'))) {
       // 换游戏或新的一局：客人需要重新准备
       const mine = this.net.profile.get()
       if (mine?.ready) this.net.profile.set((p) => ({...p, ready: false}))
@@ -375,11 +378,12 @@ export class Session {
   }
 
   get needsJoinRetry() {
-    return !this.isHost && !this.switching && !this.otherId && this.elapsed > 15000
+    return !this.isHost && !this.switching && !this.net.isNegotiating && !this.otherId && this.elapsed > 15000 && !this.strategyChanges
   }
 
   /** 房主把房间与对局状态再广播一次：给后加入、或第一次同步没赶上的客人 */
-  async republish() {    if (!this.isHost) return
+  async republish() {
+    if (!this.isHost) return
     const st = this.state || this.lastRoom
     if (st) await this.net.roomState.set({...st})
     const game = this.net.gameState.get()
@@ -424,7 +428,7 @@ export class Session {
   /** 用服务器时间校准本地时钟（只影响信令轮换的时间片计算） */
   async syncServerTime() {
     try {
-      const res = await fetch(location.href, {method: 'HEAD', cache: 'no-store'})
+      const res = await fetch(location.origin + location.pathname, {method: 'HEAD', cache: 'no-store'})
       const header = res.headers.get('date')
       if (!header) return
       const server = new Date(header).getTime()
@@ -436,7 +440,7 @@ export class Session {
 
   /** 还没连上对端时，每隔一个时间片换一种公共中继再试 */
   tickStrategy() {
-    if (this.pinnedStrategy || this.switching || this.error) return
+    if (this.pinnedStrategy || this.switching || this.error || this.net.isNegotiating || this.bot) return
     const st = this.state
     if (st && !this.hostLeft && (st.phase === 'countdown' || st.phase === 'playing')) return
 
@@ -543,6 +547,7 @@ export class Session {
       toast(text, 'bad')
       return
     }
+    if (code === 'relay-failed' && (this.net.isNegotiating || this.otherId || this.bot)) return
     if (code === 'relay-failed' && !this.pinnedStrategy) {
       // 这一种公共中继全都连不上：不等时间片，立刻换下一种
       const index = STRATEGIES.indexOf(this.net.strategy)
@@ -701,6 +706,21 @@ export class Session {
     audio.play(ready ? 'ready' : 'click')
   }
 
+  // 旧客户端没有版本标记。开始前取双方共同支持的内容，局中不因掉线改变地图。
+  get contentVersion() {
+    if (this.bot) return 2
+    if (!this.isHost) return this.state?.contentVersion === 2 ? 2 : 1
+    if (!this.otherId) return 2
+    return this.net.profile.getAll?.()?.[this.otherId]?.contentVersion === 2 ? 2 : 1
+  }
+
+  async setVariant(variant) {
+    const st = this.state
+    if (!this.isHost || st?.phase !== 'lobby' || this.contentVersion < 2 ||
+        !['rings', 'memory'].includes(st.game) || ![0, 1, 2].includes(variant)) return
+    await this.net.roomState.set(p => ({...p, variant}))
+  }
+
   canStart() {
     const st = this.state
     if (!this.isHost || !st || st.phase !== 'lobby') return false
@@ -719,6 +739,9 @@ export class Session {
     await this.net.gameState.set(null)
     await this.net.roomState.set((p) => ({
       ...p,
+      contentVersion: this.contentVersion,
+      variant: this.contentVersion === 2 ? p.variant || 0 : 0,
+      coopLevel: this.contentVersion === 2 ? p.coopLevel || 0 : (p.coopLevel || 0) % 3,
       phase: 'countdown',
       startedAt,
       countdownMs: COUNTDOWN_MS,
@@ -735,7 +758,6 @@ export class Session {
         this.net.roomState.set((p) => ({...p, phase: 'playing'}))
       }
     }, COUNTDOWN_MS + 80)
-    audio.play('start')
     return true
   }
 
@@ -750,6 +772,8 @@ export class Session {
       ...p,
       game: gameId,
       coopLevel: 0,
+      variant: 0,
+      contentVersion: this.contentVersion,
       phase: 'lobby',
       round: 1,
       scores: {host: 0, guest: 0},
@@ -784,21 +808,24 @@ export class Session {
     if (!st || !['roundEnd','matchEnd'].includes(st.phase)) return
     this.pendingRematch = false
     await this.net.gameState.set(null)
+    const variant = st.contentVersion === 2 && ['rings', 'memory'].includes(st.game)
+      ? ((st.variant || 0) + 1) % 3 : 0
     if (GAMES[st.game]?.cooperative) {
       const level = st.coopLevel || 0
-      const coopLevel = st.winner === 'team-win' ? (level + 1) % BRIDGE_LEVELS.length : level
+      const coopLevel = st.winner === 'team-win' ? (level + 1) % (st.contentVersion === 2 ? BRIDGE_LEVELS.length : 3) : level
       await this.net.roomState.set(p => ({...p, coopLevel, phase:'lobby', round:p.round+1, winner:null, note:''}))
     } else if (st.phase === 'matchEnd') {
       await this.net.roomState.set((p) => ({
         ...p,
         phase: 'lobby',
+        variant,
         scores: {host: 0, guest: 0},
         round: 1,
         winner: null,
         note: ''
       }))
     } else {
-      await this.net.roomState.set((p) => ({...p, phase: 'lobby', round: p.round + 1, winner: null, note: ''}))
+      await this.net.roomState.set((p) => ({...p, variant, phase: 'lobby', round: p.round + 1, winner: null, note: ''}))
     }
   }
 

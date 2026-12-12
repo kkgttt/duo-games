@@ -1,195 +1,175 @@
-import {COLS, ROWS, DIRS, inBounds} from './logic.js'
+import {COLS, ROWS, DIRS, ROLES, inBounds} from './logic.js'
 import {fitCanvas} from '../../core/gamekit.js'
 
-const HOST_GRADIENT = ['#7b88ff', '#2fdcff']
-const GUEST_GRADIENT = ['#ff7bb0', '#ffcb5c']
-const FOOD_COLOR = '#45e3a0'
+const INK = '#263c37'
+const COLORS = {host: '#53a9df', guest: '#f79446'}
+const EDGE = {host: '#224974', guest: '#843f25'}
+const mix = (from, to, p) => from + (to - from) * p
 
-function roundRect(ctx, x, y, w, h, r) {
+function disc(ctx, x, y, radius, color, edge) {
+  ctx.fillStyle = color
   ctx.beginPath()
-  ctx.moveTo(x + r, y)
-  ctx.arcTo(x + w, y, x + w, y + h, r)
-  ctx.arcTo(x + w, y + h, x, y + h, r)
-  ctx.arcTo(x, y + h, x, y, r)
-  ctx.arcTo(x, y, x + w, y, r)
-  ctx.closePath()
+  ctx.arc(x, y, radius, 0, Math.PI * 2)
+  ctx.fill()
+  if (edge) {
+    ctx.strokeStyle = edge
+    ctx.lineWidth = 0.085
+    ctx.stroke()
+  }
 }
 
-/** 贪吃蛇对战绘制：一张圆角棋盘 + 两条果冻蛇 + 发光食物 */
-export function createSnakeView(canvas) {
-  function drawFood(ctx, x, y, cell, time) {
-    const cx = (x + 0.5) * cell
-    const cy = (y + 0.5) * cell
-    const r = cell * 0.36 * (1 + Math.sin(time / 240 + x * 1.7 + y) * 0.08)
-    ctx.save()
-    ctx.shadowColor = FOOD_COLOR
-    ctx.shadowBlur = cell * 0.9
-    ctx.fillStyle = FOOD_COLOR
-    ctx.beginPath()
-    ctx.arc(cx, cy, r, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.restore()
-    ctx.fillStyle = 'rgba(255,255,255,.7)'
-    ctx.beginPath()
-    ctx.ellipse(cx - r * 0.3, cy - r * 0.36, r * 0.36, r * 0.2, -0.5, 0, Math.PI * 2)
-    ctx.fill()
+function board(ctx) {
+  ctx.fillStyle = '#fff9e4'
+  ctx.fillRect(0, 0, COLS, ROWS)
+  ctx.beginPath()
+  for (let x = 1; x < COLS; x++) {
+    ctx.moveTo(x, 0)
+    ctx.lineTo(x, ROWS)
   }
+  for (let y = 1; y < ROWS; y++) {
+    ctx.moveTo(0, y)
+    ctx.lineTo(COLS, y)
+  }
+  ctx.lineWidth = 0.04
+  ctx.strokeStyle = '#cbdbc7'
+  ctx.stroke()
+  ctx.lineWidth = 0.13
+  ctx.strokeStyle = '#53775e'
+  ctx.strokeRect(0.065, 0.065, COLS - 0.13, ROWS - 0.13)
+}
 
-  function drawSnake(ctx, snake, colors, cell) {
-    const cells = snake.cells
-    if (!cells.length) return
-    const head = cells[0]
-    const tail = cells[cells.length - 1]
-    ctx.save()
-    if (!snake.alive) ctx.globalAlpha = 0.42
-    // 身体：沿格子连成一条圆头粗线，头到尾一个渐变
-    const grad = ctx.createLinearGradient(
-      head[0] * cell,
-      head[1] * cell,
-      tail[0] * cell + cell,
-      tail[1] * cell + cell
-    )
-    grad.addColorStop(0, colors[0])
-    grad.addColorStop(1, colors[1])
-    ctx.save()
-    ctx.shadowColor = 'rgba(0,0,0,.5)'
-    ctx.shadowBlur = cell * 0.5
-    ctx.strokeStyle = grad
-    ctx.lineWidth = cell * 0.78
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-    ctx.beginPath()
-    for (let i = 0; i < cells.length; i++) {
-      const cx = (cells[i][0] + 0.5) * cell
-      const cy = (cells[i][1] + 0.5) * cell
-      if (i === 0) ctx.moveTo(cx, cy)
-      else ctx.lineTo(cx, cy)
-    }
-    ctx.stroke()
-    ctx.restore()
-    // 身体上的高光条
-    ctx.strokeStyle = 'rgba(255,255,255,.28)'
-    ctx.lineWidth = cell * 0.16
-    ctx.lineCap = 'round'
-    ctx.lineJoin = 'round'
-    ctx.beginPath()
-    for (let i = 0; i < cells.length; i++) {
-      const cx = (cells[i][0] + 0.5) * cell - cell * 0.12
-      const cy = (cells[i][1] + 0.5) * cell - cell * 0.14
-      if (i === 0) ctx.moveTo(cx, cy)
-      else ctx.lineTo(cx, cy)
-    }
-    ctx.stroke()
+function fruit(ctx, x, y) {
+  disc(ctx, x, y + 0.1, 0.37, '#f44e47', '#852f28')
+  disc(ctx, x - 0.12, y, 0.09, '#fff6cc')
+  ctx.fillStyle = '#348352'
+  ctx.beginPath()
+  ctx.ellipse(x + 0.12, y - 0.33, 0.21, 0.105, -0.56, 0, Math.PI * 2)
+  ctx.fill()
+}
 
-    // 头：比身体粗一圈 + 朝向眼睛
-    const [dx, dy] = DIRS[snake.dir] || DIRS.right
-    const hx = (head[0] + 0.5) * cell
-    const hy = (head[1] + 0.5) * cell
-    ctx.fillStyle = colors[0]
-    ctx.beginPath()
-    ctx.arc(hx, hy, cell * 0.47, 0, Math.PI * 2)
-    ctx.fill()
-    for (const side of [-1, 1]) {
-      const ex = hx + dx * cell * 0.14 - dy * side * cell * 0.2
-      const ey = hy + dy * cell * 0.14 + dx * side * cell * 0.2
-      ctx.fillStyle = '#ffffff'
-      ctx.beginPath()
-      ctx.arc(ex, ey, cell * 0.15, 0, Math.PI * 2)
-      ctx.fill()
-      if (snake.alive) {
-        ctx.fillStyle = '#0b1024'
-        ctx.beginPath()
-        ctx.arc(ex + dx * cell * 0.05, ey + dy * cell * 0.05, cell * 0.075, 0, Math.PI * 2)
-        ctx.fill()
-      } else {
-        // 撞死了：眼睛变成叉
-        ctx.strokeStyle = '#0b1024'
-        ctx.lineWidth = Math.max(1, cell * 0.06)
-        ctx.beginPath()
-        ctx.moveTo(ex - cell * 0.09, ey - cell * 0.09)
-        ctx.lineTo(ex + cell * 0.09, ey + cell * 0.09)
-        ctx.moveTo(ex + cell * 0.09, ey - cell * 0.09)
-        ctx.lineTo(ex - cell * 0.09, ey + cell * 0.09)
-        ctx.stroke()
+function drawSnake(ctx, role, snake, motion, progress, growth, opening) {
+  const {cells, dir, alive, crash} = snake
+  if (!cells.length) return
+  const [dx, dy] = DIRS[dir]
+  const [x, y] = cells[0]
+  const hx = x - dx * (1 - progress)
+  const hy = y - dy * (1 - progress)
+  const tail = cells[cells.length - 1]
+
+  // 只插值头尾，转弯处沿格线走，防止身体切过弯角。
+  ctx.lineCap = ctx.lineJoin = 'round'
+  ctx.beginPath()
+  ctx.moveTo(hx, hy)
+  for (let i = 1; i < cells.length; i++) ctx.lineTo(cells[i][0], cells[i][1])
+  if (progress < 1 && motion.previous) {
+    ctx.lineTo(mix(motion.previous[0], tail[0], progress), mix(motion.previous[1], tail[1], progress))
+  }
+  ctx.lineWidth = 0.86
+  ctx.strokeStyle = EDGE[role]
+  ctx.stroke()
+  ctx.lineWidth = 0.67
+  ctx.strokeStyle = COLORS[role]
+  ctx.stroke()
+  for (let i = 1; i < cells.length; i++) disc(ctx, cells[i][0], cells[i][1] - 0.08, 0.11, '#fff8d6')
+
+  // 吃到时果屑向蛇头聚拢，隆起沿着身体向后传。
+  if (growth < 1) {
+    const wave = Math.floor(growth * Math.min(5, cells.length))
+    if (wave > 0) disc(ctx, cells[wave][0], cells[wave][1], 0.45, COLORS[role], EDGE[role])
+    if (growth < 0.6) {
+      const radius = 1.5 - growth * 2.35
+      for (let i = 0; i < 7; i++) {
+        const angle = i * 2 * Math.PI / 7 + growth
+        disc(ctx, hx + Math.cos(angle) * radius, hy + Math.sin(angle) * radius, 0.105, i % 2 ? '#e74636' : '#efaa26')
       }
     }
-    ctx.restore()
+  }
 
-    // 撞击点：画一颗小星星，输的人一眼看得见撞在哪
-    if (snake.crash && inBounds(snake.crash[0], snake.crash[1])) {
-      const cx = (snake.crash[0] + 0.5) * cell
-      const cy = (snake.crash[1] + 0.5) * cell
-      ctx.save()
-      ctx.fillStyle = '#ffffff'
-      ctx.globalAlpha = 0.85
+  disc(ctx, hx, hy, growth < 0.4 ? 0.56 : 0.47, COLORS[role], EDGE[role])
+  for (const side of [-1, 1]) {
+    const ex = hx + dx * 0.12 - dy * side * 0.19
+    const ey = hy + dy * 0.12 + dx * side * 0.19
+    disc(ctx, ex, ey, 0.18, '#ffffff')
+    if (alive) disc(ctx, ex + dx * 0.05, ey + dy * 0.05, 0.092, INK)
+    else {
+      ctx.strokeStyle = INK
+      ctx.lineWidth = 0.065
       ctx.beginPath()
-      for (let i = 0; i < 8; i++) {
-        const angle = (i / 8) * Math.PI * 2
-        const radius = cell * (i % 2 === 0 ? 0.42 : 0.16)
-        const px = cx + Math.cos(angle) * radius
-        const py = cy + Math.sin(angle) * radius
-        if (i === 0) ctx.moveTo(px, py)
-        else ctx.lineTo(px, py)
-      }
-      ctx.closePath()
-      ctx.fill()
-      ctx.restore()
+      ctx.moveTo(ex - 0.08, ey - 0.08)
+      ctx.lineTo(ex + 0.08, ey + 0.08)
+      ctx.moveTo(ex + 0.08, ey - 0.08)
+      ctx.lineTo(ex - 0.08, ey + 0.08)
+      ctx.stroke()
     }
   }
+  if (opening) {
+    ctx.strokeStyle = EDGE[role]
+    ctx.lineWidth = 0.14
+    for (const dist of [1.05, 1.65]) {
+      const ax = hx + dx * dist
+      ctx.beginPath()
+      ctx.moveTo(ax - dx * 0.3, hy - 0.32)
+      ctx.lineTo(ax, hy)
+      ctx.lineTo(ax - dx * 0.3, hy + 0.32)
+      ctx.stroke()
+    }
+  }
+  if (crash && inBounds(...crash)) {
+    disc(ctx, crash[0], crash[1], 0.34, '#fbde7a', '#943c2d')
+    disc(ctx, crash[0], crash[1], 0.15, '#943c2d')
+  }
+}
+
+export function createSnakeView(canvas, fx) {
+  const motion = {host: {}, guest: {}}
+  let tick = -1
+  let started = 0
+  let crashed = false
 
   function draw(sim, time = performance.now()) {
     const {w, h, ctx} = fitCanvas(canvas)
     const cell = Math.min(w / COLS, h / ROWS)
     const ox = (w - cell * COLS) / 2
     const oy = (h - cell * ROWS) / 2
-    const bw = cell * COLS
-    const bh = cell * ROWS
-    ctx.clearRect(0, 0, w, h)
-
-    ctx.save()
-    ctx.translate(ox, oy)
-
-    // 棋盘：圆角 + 深蓝渐变 + 顶部柔光
-    const bg = ctx.createLinearGradient(0, 0, bw, bh)
-    bg.addColorStop(0, '#1f2f72')
-    bg.addColorStop(1, '#131a44')
-    ctx.save()
-    ctx.shadowColor = 'rgba(0,0,0,.55)'
-    ctx.shadowBlur = 20
-    roundRect(ctx, 0, 0, bw, bh, cell * 1.4)
-    ctx.fillStyle = bg
-    ctx.fill()
-    ctx.restore()
-    ctx.save()
-    roundRect(ctx, 0, 0, bw, bh, cell * 1.4)
-    ctx.clip()
-    // 淡淡的棋盘格：方便数格子
-    ctx.fillStyle = 'rgba(255,255,255,.035)'
-    for (let y = 0; y < ROWS; y++) {
-      for (let x = 0; x < COLS; x++) {
-        if ((x + y) % 2 === 0) ctx.fillRect(x * cell, y * cell, cell, cell)
+    if (sim.tick !== tick) {
+      // 跳帧、断线重连时直接落在新位置，不让蛇身横跨棋盘。
+      started = tick >= 0 && sim.tick === tick + 1 ? time : -Infinity
+      tick = sim.tick
+      for (const role of ROLES) {
+        const track = motion[role]
+        const snake = sim.snakes[role]
+        track.previous = track.tail
+        track.tail = snake.cells[snake.cells.length - 1]
+        if (snake.score > track.score) track.grew = started
+        track.score = snake.score
       }
     }
-    const sheen = ctx.createLinearGradient(0, 0, 0, bh * 0.4)
-    sheen.addColorStop(0, 'rgba(255,255,255,.16)')
-    sheen.addColorStop(1, 'rgba(255,255,255,0)')
-    ctx.fillStyle = sheen
-    ctx.fillRect(0, 0, bw, bh * 0.4)
-    ctx.restore()
-    ctx.strokeStyle = 'rgba(255,255,255,.3)'
-    ctx.lineWidth = 1.4
-    roundRect(ctx, 0, 0, bw, bh, cell * 1.4)
-    ctx.stroke()
 
-    for (const [fx, fy] of sim.foods || []) drawFood(ctx, fx, fy, cell, time)
-    drawSnake(ctx, sim.snakes.host, HOST_GRADIENT, cell)
-    drawSnake(ctx, sim.snakes.guest, GUEST_GRADIENT, cell)
-
+    ctx.clearRect(0, 0, w, h)
+    ctx.save()
+    ctx.translate(ox, oy)
+    ctx.scale(cell, cell)
+    board(ctx)
+    ctx.translate(0.5, 0.5)
+    for (const [x, y] of sim.foods) fruit(ctx, x, y)
+    const still = fx?.reduced || sim.over
+    const progress = still ? 1 : Math.min(1, (time - started) / sim.tickMs)
+    for (const role of ROLES) {
+      const track = motion[role]
+      const snake = sim.snakes[role]
+      const growth = still || track.grew == null ? 1 : (time - track.grew) / 340
+      drawSnake(ctx, role, snake, track, progress, growth, !sim.over && sim.tick < 6 && !DIRS[snake.dir][1])
+      if (snake.crash && !crashed && fx && !fx.reduced) {
+        const [x, y] = inBounds(...snake.crash) ? snake.crash : snake.cells[0]
+        const rect = canvas.getBoundingClientRect()
+        fx.burst(rect.left + ox + (x + 0.5) * cell, rect.top + oy + (y + 0.5) * cell, COLORS[role], 10, 'paper')
+      }
+    }
+    if (sim.over) crashed = true
     ctx.restore()
     return {cell, ox, oy}
   }
 
-  /** 画布事件坐标 → 格子坐标（越界返回 null） */
   function cellFromEvent(event, metrics) {
     if (!metrics) return null
     const rect = canvas.getBoundingClientRect()

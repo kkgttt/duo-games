@@ -106,6 +106,8 @@ test('硬降到底并锁定，同时消两行送 1 行垃圾', () => {
   state.cur = {type: 'O', rot: 0, x: 3, y: 0}
   const result = hardDrop(state)
   assert.equal(result.cleared, 2)
+  assert.deepEqual(result.rows, [18, 19])
+  assert.equal(result.locked, true)
   assert.equal(result.sent, 1)
   assert.equal(state.lines, 2)
   assert.ok(state.cur, '锁定后应生成新方块')
@@ -148,9 +150,46 @@ test('重力 tick 到底后会自动锁定', () => {
   const state = emptyGame()
   state.cur = {type: 'O', rot: 0, x: 3, y: ROWS - 2}
   const result = tick(state)
+  assert.equal(result.locked, true)
+  assert.deepEqual(result.rows, [])
   assert.equal(result.cleared, 0)
   assert.equal(state.board[(ROWS - 1) * COLS + 3] !== 0, true)
   assert.ok(state.cur)
+})
+
+test('普通落地也重置连消，正常重力移动不重置', () => {
+  const state = emptyGame()
+  for (let i = 1; i <= 2; i++) {
+    for (let r = ROWS - 2; r < ROWS; r++) state.board.fill(1, r * COLS + 2, (r + 1) * COLS)
+    state.cur = {type: 'O', rot: 0, x: 0, y: ROWS - 2}
+    const result = i === 1 ? hardDrop(state) : tick(state)
+    assert.deepEqual(result.rows, [ROWS - 2, ROWS - 1])
+    assert.equal(state.combo, i)
+  }
+  assert.equal(Boolean(tick(state).locked), false)
+  assert.equal(state.combo, 2)
+  hardDrop(state)
+  assert.equal(state.combo, 0)
+})
+
+test('攻击行只把已落地方块抬高，真正超出顶端才判负', () => {
+  const state = emptyGame()
+  state.cur = {type: 'O', rot: 0, x: 0, y: 0}
+  addGarbage(state, 2)
+  assert.equal(hardDrop(state).over, false)
+  assert.equal(state.board[(ROWS - 3) * COLS], COLORS.O)
+  assert.ok(state.cur)
+  state.board[0] = COLORS.S
+  addGarbage(state, 1)
+  assert.equal(hardDrop(state).over, true)
+})
+
+test('对手棋盘快照支持包括 S 的全部七种方块', () => {
+  const state = emptyGame()
+  for (const type of Object.keys(PIECES)) {
+    state.cur = {type, rot: 3, x: 1, y: 2}
+    assert.deepEqual(parseSnapshot(serialize(state)).cur, state.cur)
+  }
 })
 
 test('快照序列化与解析可往返', () => {

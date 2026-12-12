@@ -9,11 +9,23 @@ const DIRS = [
   [W, 0, -1, E]
 ]
 
-// 每条手绘路线列出桥片、两端朝向，以及各片顺时针到达解法的步数。
+// 坐标按行编号 0..24。每个岔道由主路上一块三通桥片引出，岔道本身无需转动。
 const charts = [
   ['浅湾初航', [10, 11, 6, 7, 8, 13, 14], W, E, [1, 1, 0, 1, 2, 0, 0]],
   ['月牙港', [20, 15, 16, 17, 12, 7, 8, 3, 4], S, E, [1, 2, 1, 0, 1, 1, 2, 0, 1]],
-  ['双灯海峡', [5, 6, 11, 16, 17, 12, 13, 8, 9], W, E, [0, 2, 1, 1, 3, 1, 2, 1, 1]]
+  ['双灯海峡', [5, 6, 11, 16, 17, 12, 13, 8, 9], W, E, [0, 2, 1, 1, 3, 1, 2, 1, 1]],
+  ['雾中岔口', [0, 1, 6, 7, 12, 11, 16, 17, 18, 19],
+    W, E, [1, 1, 2, 2, 1, 0, 1, 0, 1, 1], [[7, 8, 3]]],
+  ['潮汐渡口', [24, 19, 14, 13, 8, 7, 6, 11, 10, 5],
+    S, W, [1, 1, 1, 3, 2, 1, 1, 0, 2, 2], [[13, 18, 17], [6, 1]]],
+  ['弦月回廊', [2, 7, 6, 5, 10, 15, 16, 17, 12, 13, 14, 9],
+    N, E, [1, 3, 1, 1, 0, 2, 1, 1, 2, 0, 2, 2], [[17, 22, 23], [6, 1]]],
+  ['鲸歌暗礁', [15, 16, 11, 6, 7, 12, 13, 18, 19, 14, 9, 4],
+    W, N, [1, 2, 0, 1, 3, 1, 2, 2, 2, 1, 1, 1], [[6, 5], [7, 2, 3], [18, 23]]],
+  ['星尘漩涡', [4, 9, 8, 7, 12, 13, 18, 17, 22, 21, 16, 11, 6, 5],
+    E, W, [2, 1, 1, 3, 2, 1, 0, 1, 2, 3, 2, 1, 1, 1], [[7, 2, 1], [13, 14], [16, 15, 20]]],
+  ['极夜归航', [20, 15, 16, 21, 22, 17, 12, 11, 6, 7, 8, 13, 14, 9, 4, 3],
+    S, N, [1, 2, 2, 0, 1, 1, 2, 1, 3, 2, 1, 2, 1, 0, 1, 3], [[6, 1, 0], [17, 18, 23], [15, 10, 5], [7, 2]]]
 ]
 
 function towards(from, to) {
@@ -25,15 +37,27 @@ export function rotate(mask, times = 1) {
   return mask
 }
 
-export const LEVELS = charts.map(([name, path, entry, exit, offsets]) => {
+export const LEVELS = charts.map(([name, path, entry, exit, offsets, branches = []], level) => {
   const cells = Array(25).fill(null)
   path.forEach((cell, i) => {
-    const goal =
+    let goal =
       (i ? towards(cell, path[i - 1]) : entry) | (i + 1 < path.length ? towards(cell, path[i + 1]) : exit)
+    for (const [junction, next] of branches) {
+      if (cell === junction) goal |= towards(cell, next)
+    }
     cells[cell] = {role: i % 2 ? 'guest' : 'host', mask: rotate(goal, -offsets[i]), goal}
   })
+  for (const branch of branches) {
+    for (let i = 1; i < branch.length; i++) {
+      const cell = branch[i]
+      const mask = towards(cell, branch[i - 1]) | (i + 1 < branch.length ? towards(cell, branch[i + 1]) : 0)
+      const role = cells[branch[i - 1]].role === 'host' ? 'guest' : 'host'
+      cells[cell] = {role, mask, goal: mask}
+    }
+  }
   return {
     name,
+    chapter: ['浅湾', '月港', '深海'][Math.floor(level / 3)],
     cells,
     start: path[0],
     end: path[path.length - 1],
@@ -53,12 +77,13 @@ export function maskAt(state, i) {
   return cell ? rotate(cell.mask, state.turns[i] % 4) : 0
 }
 
-export function litCells(state) {
+export function litCells(state, route) {
   const map = LEVELS[state.level]
   const lit = new Set()
   if (!(maskAt(state, map.start) & map.entry)) return lit
   const queue = [map.start]
   lit.add(map.start)
+  if (route) route[map.start] = {from: null, depth: 0}
   for (let k = 0; k < queue.length; k++) {
     const i = queue[k]
     for (const [bit, dr, dc, back] of DIRS) {
@@ -68,6 +93,7 @@ export function litCells(state) {
       const next = row * 5 + col
       if (!lit.has(next) && maskAt(state, next) & back) {
         lit.add(next)
+        if (route) route[next] = {from: i, depth: route[i].depth + 1}
         queue.push(next)
       }
     }

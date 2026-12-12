@@ -1,7 +1,7 @@
-import {createState, applyMove, score, EMPTY} from './logic.js'
+import {createState, applyMove, score, completedBoxes} from './logic.js'
 import {createDotsView} from './view.js'
 import {createDotsBot} from './bot.js'
-import {createHud, createCountdown, createLoop, burstAt, fitBox} from '../../core/gamekit.js'
+import {createHud, createCountdown, createLoop, fitBox} from '../../core/gamekit.js'
 import {el, toast} from '../../core/ui.js'
 
 export function createInitial(ctx) {
@@ -22,19 +22,19 @@ export function mount(container, ctx) {
       'span',
       {class: 'dots-legend__item'},
       el('i', {class: 'dots-legend__dot dots-legend__dot--black'}),
-      '黑方（先手）'
+      '绿圈（先手）'
     ),
     el(
       'span',
       {class: 'dots-legend__item'},
       el('i', {class: 'dots-legend__dot dots-legend__dot--white'}),
-      '白方（后手）'
+      '橙叉（后手）'
     )
   )
   const tip = el('div', {class: 'tiny muted dots-tip'}, '')
   container.append(hud.node, wrap, legend, tip)
 
-  const view = createDotsView(canvas)
+  const view = createDotsView(canvas, ctx.fx)
   // 棋盘按舞台实际宽高取小的一边，矮屏（横屏手机、桌面窗口）下不压住比分条
   const releaseSizing = fitBox(board, {ratio: 1, onResize: () => view.draw()})
   // 房间里有人机时：它占客人座位，轮到自己会想一下再连
@@ -46,6 +46,7 @@ export function mount(container, ctx) {
   const theirRole = myRole === 'host' ? 'guest' : 'host'
   let state = null
   let finished = false
+  let combo = 0
   let pending = null // 客人：已经发出去、还没被房主确认的那条边
   let pendingTimer = 0
 
@@ -55,7 +56,7 @@ export function mount(container, ctx) {
     const s = score(next)
     const blackRole = next.first === 'guest' ? 'guest' : 'host'
     const whiteRole = blackRole === 'host' ? 'guest' : 'host'
-    return `黑方 ${s[blackRole]} : ${s[whiteRole]} 白方`
+    return `绿圈 ${s[blackRole]} : ${s[whiteRole]} 橙叉`
   }
 
   function updateHud() {
@@ -63,17 +64,18 @@ export function mount(container, ctx) {
     hud.setPlayers()
     const s = score(state)
     const blackRole = state && state.first === 'guest' ? 'guest' : 'host'
-    const whiteRole = blackRole === 'host' ? 'guest' : 'host'
     hud.setScore(s[myRole], s[theirRole])
-    hud.setLabel(room ? `第 ${room.round} 局 · 黑 ${s[blackRole]} : ${s[whiteRole]} 白` : '')
+    hud.setLabel(room ? `你执${blackRole === myRole ? '绿圈' : '橙叉'}` : '')
     if (!state) return hud.setTurn('等待中', false)
     if (state.winner) {
       if (state.winner === 'draw') return hud.setTurn('平局', false)
       return hud.setTurn(state.winner === myRole ? '你赢了' : '你输了', state.winner === myRole)
     }
-    hud.setTurn(myTurn() ? '轮到你' : '对方思考中', myTurn())
+    const turn = myTurn() ? '轮到你' : '对方思考中'
+    const gain = combo > 1 ? `${combo}连击` : '得分'
+    hud.setTurn(combo ? `${myTurn() ? '你' : '对方'}${gain} · 继续` : turn, myTurn())
     tip.textContent = myTurn()
-      ? '连一条边；连满一个格子就归你，还能再连一条'
+      ? '点两点之间连线，围成格子再连一次'
       : '等对方连边…'
   }
 
@@ -151,27 +153,21 @@ export function mount(container, ctx) {
       state = next
       pending = null
       clearTimeout(pendingTimer)
-      view.setPending(null)
       view.setState(next)
-      if (!prev || prev.moves !== next.moves) {
-        if (next.lastEdge) {
-          const completed = []
-          if (prev) {
-            const boxes = next.dots - 1
-            for (let i = 0; i < next.boxes.length; i++) {
-              if (next.boxes[i] !== EMPTY && prev.boxes[i] === EMPTY) {
-                completed.push([Math.floor(i / boxes), i % boxes])
-              }
-            }
-          }
+      view.setPending(null)
+      if (next.lastEdge && prev?.moves + 1 === next.moves) {
+        const {type, r, c} = next.lastEdge
+        const completed = completedBoxes(prev, type, r, c)
+        combo = completed.length ? combo + completed.length : 0
+        if (!document.hidden) {
           view.animate(next.lastEdge, completed)
-          ctx.audio.play('place')
-          ctx.haptics.buzz(10)
-          const [x, y] = view.edgeCenter(next.lastEdge.type, next.lastEdge.r, next.lastEdge.c)
-          const dpr = canvas.width / (canvas.getBoundingClientRect().width || 1)
-          burstAt(ctx, canvas, x * dpr, y * dpr, '#2fdcff')
+          ctx.audio.play(combo ? 'correct' : 'place')
+          ctx.haptics.buzz(combo ? 16 : 9)
+          const [x, y] = view.edgeCenter(type, r, c)
+          const rect = canvas.getBoundingClientRect()
+          ctx.fx.burst(rect.left + x, rect.top + y, combo ? '#edac22' : '#315e4d', combo ? 9 : 4, combo ? 'star' : 'ink')
         }
-      }
+      } else if (prev?.moves !== next.moves) combo = 0
       if (next.winner && !finished) {
         finished = true
         if (ctx.isHost) ctx.endRound(next.winner, noteFor(next))

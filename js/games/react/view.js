@@ -1,91 +1,87 @@
 import {el} from '../../core/ui.js'
+import {isGo} from './logic.js'
 
-/**
- * 反应力抢答绘制：一个大按钮当「拍」的按钮。
- * 灯的颜色按房主时钟算（ctx.now()），所以两端会在同一瞬间变绿 / 变炸弹，不靠状态广播的延迟。
- * 有人拍到炸弹时，在按钮上炸一下（碎片 + 闪光，只用 transform / opacity 做动画）。
- */
-export function createReactView(container, {onTap}) {
-  const label = el('div', {class: 'react-pad__label'}, '别动…')
-  const sub = el('div', {class: 'react-pad__sub'}, '灯变绿再拍')
-
-  // 爆炸特效：12 片碎片 + 一圈闪光，平时不可见
-  const boom = el('div', {class: 'react-boom'})
+/** 灯按房主时钟点亮，用图形和文案区分三种信号。 */
+export function createReactView(container, {onTap, fx}) {
+  const lamp = el('span', {class: 'react-pad__lamp', 'aria-hidden': 'true'}, '•••')
+  const label = el('span', {class: 'react-pad__label'}, '别动…')
+  const sub = el('span', {class: 'react-pad__sub'}, '灯变绿再拍')
+  const boom = el('span', {class: 'react-boom', 'aria-hidden': 'true'})
   for (let i = 0; i < 12; i++) {
     const shard = el('span', {class: 'react-boom__shard'})
-    shard.style.setProperty('--a', String(Math.round((i / 12) * 360)))
-    shard.style.setProperty('--d', String(70 + (i % 3) * 26))
+    shard.style.setProperty('--a', (i * 30) + 'deg')
+    shard.style.setProperty('--d', String(88 + (i % 3) * 32))
     boom.append(shard)
   }
-  boom.append(el('div', {class: 'react-boom__flash'}))
+  boom.append(el('span', {class: 'react-boom__flash'}))
 
-  const pad = el('button', {class: 'react-pad', type: 'button', onclick: onTap}, label, sub, boom)
-  const last = el('div', {class: 'react-pad__last'}, '')
+  // 以按下为准，避免长按到亮灯才松开也算抢到。保留键盘和读屏点击。
+  const pad = el('button', {
+    class: 'react-pad', type: 'button',
+    onpointerdown: event => {
+      if (event.isPrimary && event.button === 0) onTap(event)
+    },
+    onclick: event => {
+      if (!event.detail || !window.PointerEvent) onTap(event)
+    }
+  }, lamp, label, sub, boom)
+  const last = el('div', {class: 'react-pad__last', role: 'status'}, '按下就计时，无需松手')
   const box = el('div', {class: 'react-box'}, pad, last)
   container.append(box)
 
-  let lastSeq = -1
-  let shownLabel = ''
-  let shownSub = ''
+  let lastAt = null
   let flashTimer = 0
   let boomTimer = 0
 
-  function setText(node, text, current) {
-    if (current === text) return text
-    node.textContent = text
-    return text
-  }
-
-  /** 炸一下：加上类名触发 CSS 动画，播完摘掉 */
   function explode() {
-    boom.classList.remove('is-active')
-    void boom.offsetWidth // 让动画能重新播放
     boom.classList.add('is-active')
-    pad.classList.add('is-shaking')
+    fx?.shake?.(pad)
     clearTimeout(boomTimer)
-    boomTimer = setTimeout(() => {
-      boom.classList.remove('is-active')
-      pad.classList.remove('is-shaking')
-    }, 820)
+    boomTimer = setTimeout(() => boom.classList.remove('is-active'), 700)
   }
 
   function update(state, now, myRole) {
     if (!state) return
     const over = state.phase === 'over' || Boolean(state.winner)
-    const lit = !over && (state.phase === 'go' || (state.phase === 'wait' && now >= state.goAt))
+    const lit = isGo(state, now)
     const bomb = lit && state.kind === 'bomb'
     pad.classList.toggle('is-go', lit && !bomb)
     pad.classList.toggle('is-bomb', bomb)
     pad.classList.toggle('is-over', over)
-    shownLabel = setText(label, over ? '结束' : bomb ? '炸弹！' : lit ? '现在！' : '别动…', shownLabel)
-    shownSub = setText(sub, over ? '' : bomb ? '别拍！' : lit ? '拍！' : '灯变绿再拍', shownSub)
+    lamp.textContent = over ? '★' : bomb ? '×' : lit ? '✓' : '•••'
+    label.textContent = over ? '结束' : bomb ? '炸弹！' : lit ? '现在！' : '别动…'
+    sub.textContent = over ? '本局结束' : bomb ? '别拍！' : lit ? '拍！' : '灯变绿再拍'
 
-    if (state.seq !== lastSeq) {
-      lastSeq = state.seq
-      const result = state.last
-      if (result) {
-        if (result.timeout) {
-          last.textContent = '都没拍，下一题'
-        } else {
-          const who = result.role === myRole ? '你' : '对方'
-          if (result.bomb) {
-            last.textContent = `${who}拍到炸弹，扣 1 分`
-            explode()
-          } else if (result.early) {
-            last.textContent = `${who}抢跑了，扣 1 分`
-          } else {
-            last.textContent = `${who}抢到了 · ${result.ms}ms`
-          }
-        }
-      }
+    // 下一轮亮灯也会更新 seq，上一轮的碎片与提示只播一次。
+    if (state.lastAt === lastAt) return
+    const animate = lastAt !== null && !fx?.reduced
+    lastAt = state.lastAt
+    const result = state.last
+    if (!result) return
+    const who = result.role === myRole ? '你' : '对方'
+    last.classList.toggle('is-fault', Boolean(result.bomb || result.early))
+    if (result.timeout) {
+      last.textContent = '都没拍，下一题'
+    } else if (result.bomb) {
+      last.textContent = who + '拍到炸弹 −1 · ' + result.ms + ' ms'
+      if (animate) explode()
+    } else if (result.early) {
+      last.textContent = who + '抢跑' + (result.deducted ? ' −1' : '') + ' · 早了 ' + Math.abs(result.ms) + ' ms'
+      if (animate) fx?.shake?.(last)
+    } else {
+      last.textContent = who + '抢到了 +1 · ' + result.ms + ' ms'
     }
   }
 
-  /** 自己拍下去时闪一下（不等房主确认，点了就有反馈） */
-  function flashTap() {
+  function flashTap(event) {
+    if (fx?.reduced) return
+    const rect = pad.getBoundingClientRect()
+    const pointer = event.type === 'pointerdown' || event.detail
+    fx?.burst(pointer ? event.clientX : rect.left + rect.width / 2,
+      pointer ? event.clientY : rect.top + rect.height / 2, '#fff9df', 1, 'ripple')
     pad.classList.add('is-tapped')
     clearTimeout(flashTimer)
-    flashTimer = setTimeout(() => pad.classList.remove('is-tapped'), 160)
+    flashTimer = setTimeout(() => pad.classList.remove('is-tapped'), 120)
   }
 
   return {

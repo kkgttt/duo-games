@@ -18,6 +18,7 @@ import {
   inBounds,
   cellAt
 } from '../js/games/reversi/logic.js'
+import {flipWave} from '../js/games/reversi/view.js'
 import {chooseMove, scoreMoves} from '../js/games/reversi/bot.js'
 
 /** 造一个自定义局面（只测纯逻辑，不依赖浏览器） */
@@ -454,4 +455,15 @@ test('人机：一整局能正常打完，每一步都合法', () => {
   }
   assert.ok(state.winner, '牌局总会结束')
   assert.equal(counts(state.board).empty, 0, '结束时棋盘上没有空格')
+})
+
+test('翻面由落子处向外传播，斜线和直线同距离同拍，翻转轴跟随方向', () => {
+  const index = (r, c) => r * SIZE + c
+  const wave = flipWave([1, 1], [index(1, 2), index(2, 2), index(3, 3), index(2, 1), index(4, 1)])
+  assert.equal(wave.get(index(1, 2)).angle, 0)
+  assert.equal(wave.get(index(2, 1)).angle, Math.PI / 2)
+  assert.equal(wave.get(index(2, 2)).angle, Math.PI / 4)
+  assert.equal(wave.get(index(1, 2)).delay, wave.get(index(2, 2)).delay)
+  assert.ok(wave.get(index(3, 3)).delay > wave.get(index(2, 2)).delay)
+  assert.ok(wave.get(index(4, 1)).delay > wave.get(index(3, 3)).delay)
 })

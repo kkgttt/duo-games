@@ -1,7 +1,7 @@
-import {createSim, turn, step, snapshotOf, parseSnapshot, DIRS, OPPOSITE, ROUND_MS} from './logic.js'
+import {createSim, turn, step, snapshotOf, parseSnapshot, acceptSnapshot, ROLES, DIRS, OPPOSITE, ROUND_MS} from './logic.js'
 import {createSnakeView} from './view.js'
 import {createSnakeBot} from './bot.js'
-import {createHud, createCountdown, createLoop, burstAt, fitBox} from '../../core/gamekit.js'
+import {createHud, createCountdown, createLoop, fitBox} from '../../core/gamekit.js'
 import {el} from '../../core/ui.js'
 
 const KEYS = {
@@ -20,7 +20,7 @@ const KEYS = {
 }
 
 export function createInitial() {
-  return {t: 'snake', winner: null}
+  return {t: 'snake', winner: null, initial: snapshotOf(createSim())}
 }
 
 export function mount(container, ctx) {
@@ -43,24 +43,26 @@ export function mount(container, ctx) {
   const myRole = ctx.role
   const theirRole = myRole === 'host' ? 'guest' : 'host'
   const countdown = createCountdown(ctx, wrap)
-  const view = createSnakeView(canvas)
+  const view = createSnakeView(canvas, ctx.fx)
   // 棋盘按舞台实际宽高取小的一边，矮屏（横屏手机、桌面窗口）下不压住比分条
   const fit = fitBox(wrap.firstChild, {ratio: 1})
 
   // 房主：权威模拟；客人：只等快照（先用初始布局画着）
-  const sim = createSim()
+  const initial = parseSnapshot(ctx.state()?.initial)
+  const sim = initial || createSim()
+  // 初始广播抵达前不展示临时随机果子，避免客人看到位置跳变。
+  if (!initial) sim.foods = []
   // 房间里有人机时：它占客人座位，每一步之前想一次方向
   const bot = ctx.bot ? createSnakeBot({ctx, sim, level: ctx.bot.level}) : null
   ctx.setBot?.(bot)
 
   let latest = null
-  let metrics = null
   let ended = false
   let acc = 0
   let myDir = sim.snakes[myRole].dir
   let bannerTimer = 0
 
-  const banner = el('div', {class: 'banner', hidden: true})
+  const banner = el('div', {class: 'banner', role: 'status', hidden: true})
   wrap.append(banner)
 
   function showBanner(text, good) {
@@ -75,25 +77,13 @@ export function mount(container, ctx) {
   }
 
   function updateHud(shown) {
-    const room = ctx.room()
     hud.setPlayers()
-    hud.setLabel(room ? `第 ${room.round} 局 · 吃食物变长，别撞` : '')
+    hud.setLabel('吃果避撞')
     hud.setScore(shown.snakes[myRole].cells.length, shown.snakes[theirRole].cells.length)
-    hud.setTurn(myRole === 'host' ? '你是蓝方' : '你是橙方', true)
+    const arrows = {left: '←', right: '→', up: '↑', down: '↓'}
+    hud.setTurn((myRole === 'host' ? '你是蓝方 ' : '你是橙方 ') + arrows[shown.snakes[myRole].dir], false)
     const left = Math.max(0, ROUND_MS - shown.elapsed)
     hud.setTimer(left > 0 ? `${Math.ceil(left / 1000)}s` : '')
-  }
-
-  function burstAtCell(cell, color) {
-    if (!metrics || !cell) return
-    const dpr = canvas.width / (canvas.getBoundingClientRect().width || 1)
-    burstAt(
-      ctx,
-      canvas,
-      (metrics.ox + (cell[0] + 0.5) * metrics.cell) * dpr,
-      (metrics.oy + (cell[1] + 0.5) * metrics.cell) * dpr,
-      color
-    )
   }
 
   function noteFor(winner) {
@@ -104,29 +94,37 @@ export function mount(container, ctx) {
     return `长度 ${a} : ${b}`
   }
 
-  function finish(winner) {
-    if (ended) return
+  const scores = {host: 0, guest: 0}
+
+  function present(shown) {
+    updateHud(shown)
+    for (const role of ROLES) {
+      const snake = shown.snakes[role]
+      if (snake.score <= scores[role]) continue
+      scores[role] = snake.score
+      ctx.audio.play('hit')
+      if (role === myRole) ctx.haptics.buzz(8)
+    }
+    const winner = shown.over
+    if (!winner || ended) return
     ended = true
     const mine = winner === myRole
-    showBanner(winner === 'draw' ? '同归于尽' : mine ? '对手撞了！' : '你撞了', mine)
-    ctx.setState({t: 'snake', winner}).catch(() => {})
-    ctx.endRound(winner, noteFor(winner))
+    ctx.audio.play('goal')
+    ctx.haptics.buzz([30, 30, 60])
+    const crash = winner === 'draw' ? '同时撞了' : mine ? '对手撞了！' : '你撞了'
+    showBanner(shown.reason === 'time' ? '时间到，比长度' : crash, mine)
+    if (ctx.isHost) {
+      ctx.setState({t: 'snake', winner, final: snapshotOf(sim)}).catch(() => {})
+      ctx.endRound(winner, noteFor(winner))
+    }
   }
 
-  function handleEvents(events) {
-    for (const event of events) {
-      if (event.startsWith('eat:')) {
-        const role = event.slice(4)
-        ctx.audio.play('hit')
-        ctx.haptics.buzz(8)
-        burstAtCell(sim.snakes[role].cells[0], role === myRole ? '#45e3a0' : '#ffcb5c')
-      } else if (event.startsWith('die:')) {
-        ctx.audio.play('goal')
-        ctx.haptics.buzz([30, 30, 60])
-      } else if (event.startsWith('over:')) {
-        finish(event.slice(5))
-      }
-    }
+  function receive(data) {
+    const parsed = acceptSnapshot(latest || sim, data)
+    if (!parsed) return
+    latest = parsed
+    myDir = latest.snakes[myRole].dir
+    present(latest)
   }
 
   /* ---------- 输入：按钮 / 键盘 / 滑动 ---------- */
@@ -183,19 +181,22 @@ export function mount(container, ctx) {
       while (acc >= sim.tickMs && guard++ < 4 && !ended) {
         acc -= sim.tickMs
         bot?.update()
-        handleEvents(step(sim))
+        step(sim)
         ctx.send('snakestate', snapshotOf(sim))
+        present(sim)
       }
     }
     const shown = ctx.isHost ? sim : latest || sim
-    metrics = view.draw(shown)
-    updateHud(shown)
+    view.draw(shown)
   })
   loop.start()
 
   return {
-    onState() {
-      updateHud(ctx.isHost ? sim : latest || sim)
+    onState(next) {
+      if (next?.t !== 'snake') return
+      if (!ctx.isHost && next.final) return receive(next.final)
+      if (!latest && !sim.tick && !ended && next.initial) Object.assign(sim, parseSnapshot(next.initial))
+      updateHud(latest || sim)
     },
 
     onPhase() {
@@ -204,18 +205,9 @@ export function mount(container, ctx) {
 
     onAction(name, data, from) {
       if (name === 'snakestate' && !ctx.isHost) {
-        const parsed = parseSnapshot(data)
-        if (!parsed) return
-        latest = parsed
-        if (parsed.over && !ended) {
-          ended = true
-          const mine = parsed.over === myRole
-          ctx.audio.play('goal')
-          ctx.haptics.buzz([30, 30, 60])
-          showBanner(parsed.over === 'draw' ? '同归于尽' : mine ? '对手撞了！' : '你撞了', mine)
-        }
+        receive(data)
       } else if (name === 'snakein' && ctx.isHost) {
-        if (ctx.roleOf(from) === 'guest') turn(sim, 'guest', data?.dir)
+        if (ctx.live() && ctx.roleOf(from) === 'guest') turn(sim, 'guest', data?.dir)
       }
     },
 

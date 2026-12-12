@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import {SIZE, EMPTY, BLACK, WHITE, createState, applyMove, undoLast, canUndo, applyUndo, checkWin, inBounds, stoneOf, forbiddenReason} from '../js/games/gomoku/logic.js'
+import {dropScale} from '../js/games/gomoku/stones.js'
 import {chooseMove} from '../js/games/gomoku/bot.js'
 
 test('初始状态：空棋盘、房主先行', () => {
@@ -252,4 +253,14 @@ test('禁手：人机执黑时不会选禁手点', () => {
     assert.ok(move, '应该给出一个落点')
     assert.equal(forbiddenReason(board, move.r, move.c, BLACK), '', `人机不该下禁手点 (${move.r}, ${move.c})`)
   }
+})
+
+test('落子轻弹先放大再恢复，30、60 和 120Hz 以同一时间归位', () => {
+  for (const hz of [30, 60, 120]) {
+    const frames = Array.from({length: hz / 3}, (_, frame) => dropScale(frame * 1000 / hz))
+    assert.ok(frames[0] > 0 && frames[0] < 1)
+    assert.ok(Math.max(...frames) > 1.1 && Math.max(...frames) < 1.2)
+    assert.equal(frames[frames.length - 1], 1)
+  }
+  assert.equal(dropScale(205), 1)
 })
