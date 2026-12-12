@@ -78,7 +78,7 @@ export function mount(container, ctx) {
 
   function updateHud(shown) {
     hud.setPlayers()
-    hud.setLabel('吃果避撞')
+    hud.setLabel('滑动转向')
     hud.setScore(shown.snakes[myRole].cells.length, shown.snakes[theirRole].cells.length)
     const arrows = {left: '←', right: '→', up: '↑', down: '↓'}
     hud.setTurn((myRole === 'host' ? '你是蓝方 ' : '你是橙方 ') + arrows[shown.snakes[myRole].dir], false)
@@ -102,7 +102,7 @@ export function mount(container, ctx) {
       const snake = shown.snakes[role]
       if (snake.score <= scores[role]) continue
       scores[role] = snake.score
-      ctx.audio.play('hit')
+      ctx.audio.play('glass')
       if (role === myRole) ctx.haptics.buzz(8)
     }
     const winner = shown.over
@@ -144,6 +144,7 @@ export function mount(container, ctx) {
   }
 
   function onKey(event) {
+    if (event.isComposing || event.target?.closest?.('input,textarea,[contenteditable]')) return
     const dir = KEYS[event.key]
     if (!dir) return
     event.preventDefault()
@@ -153,18 +154,21 @@ export function mount(container, ctx) {
 
   let swipe = null
   function onPointerDown(event) {
-    swipe = {x: event.clientX, y: event.clientY}
+    if (!event.isPrimary || event.button !== 0 || !ctx.live()) return
+    swipe = {id: event.pointerId, x: event.clientX, y: event.clientY}
     canvas.setPointerCapture?.(event.pointerId)
   }
   function onPointerMove(event) {
-    if (!swipe) return
+    if (!swipe || swipe.id !== event.pointerId) return
     const dx = event.clientX - swipe.x
     const dy = event.clientY - swipe.y
-    if (Math.hypot(dx, dy) < 22) return
+    if (Math.max(Math.abs(dx), Math.abs(dy)) < 16) return
     steer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up')
-    swipe = {x: event.clientX, y: event.clientY}
+    swipe = {id: event.pointerId, x: event.clientX, y: event.clientY}
   }
-  function onPointerUp() {
+  function onPointerUp(event) {
+    if (swipe?.id !== event.pointerId) return
+    if (event.type === 'pointerup') onPointerMove(event)
     swipe = null
   }
   canvas.addEventListener('pointerdown', onPointerDown)
@@ -192,6 +196,11 @@ export function mount(container, ctx) {
   loop.start()
 
   return {
+    postcard() {
+      const current = latest || sim
+      return {canvas, caption: '糖果花园 · 蓝方 ' + current.snakes.host.cells.length + ' : ' + current.snakes.guest.cells.length + ' 橙方'}
+    },
+
     onState(next) {
       if (next?.t !== 'snake') return
       if (!ctx.isHost && next.final) return receive(next.final)

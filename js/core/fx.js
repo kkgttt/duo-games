@@ -88,7 +88,10 @@ function loop(now) {
   raf = 0
   lag = last && now - last > 29 ? lag + 1 : 0
   last = now
-  if (lag >= 3) throttleUntil = now + 5000
+  if (lag >= 3) {
+    throttleUntil = Math.max(throttleUntil, now + 5000)
+    if (document.documentElement?.dataset) document.documentElement.dataset.quality = 'light'
+  }
   ctx.clearRect(0, 0, width, height)
   particles = particles.filter(p => now < p.born + p.life)
   if (particles.length > capacity(particles[0]?.result, now < throttleUntil)) {
@@ -146,6 +149,10 @@ export const fx = {
 
 syncMotion()
 if (ctx) {
+  if (window.navigator?.deviceMemory <= 2 || window.navigator?.hardwareConcurrency <= 2) {
+    if (document.documentElement?.dataset) document.documentElement.dataset.quality = 'light'
+    throttleUntil = Infinity
+  }
   resize()
   window.addEventListener('resize', resize)
   window.addEventListener('pagehide', clear)

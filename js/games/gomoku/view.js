@@ -1,9 +1,11 @@
+import {boardSurface} from './tabletop.js'
 import {SIZE, EMPTY, BLACK, stoneOf, inBounds, forbiddenReason} from './logic.js'
 import {fitCanvas} from '../../core/gamekit.js'
 import {drawStone, dropScale} from './stones.js'
 
 // 棋盘绘制（Canvas 2D）。只负责画，不负责规则。
 export function createBoardView(canvas, fx = {}) {
+  const surface = boardSurface(canvas)
   let state = null
   let pending = null
   let hover = null
@@ -28,54 +30,77 @@ export function createBoardView(canvas, fx = {}) {
     const {cell, ox, oy, size} = metrics
     if (anim && (fx.reduced || document.hidden || now - anim.start >= (state?.winLine?.length ? 410 : 205))) anim = null
 
-    // 固定木纹，尺寸变化只重排纹路，不随重绘闪动。
-    const maple = ctx.createLinearGradient(0, 0, size, size)
-    maple.addColorStop(0, '#e4af6b')
-    maple.addColorStop(0.48, '#f6d497')
-    maple.addColorStop(1, '#dca567')
-    ctx.fillStyle = maple
-    ctx.fillRect(0, 0, w, h)
-    ctx.save()
-    ctx.scale(w, h)
-    for (let i = 0; i < 63; i++) {
-      const y = (i + Math.sin(i * 22.56) * 0.5) / 63
-      ctx.strokeStyle = i % 3 ? 'rgba(129,67,15,.12)' : 'rgba(255,245,207,.28)'
-      ctx.lineWidth = 0.0014 + (i % 5) * 0.0005
+    surface(ctx, w, h, ctx => {
+      // 固定木纹，尺寸变化只重排纹路，不随重绘闪动。
+      const maple = ctx.createLinearGradient(0, 0, size, size)
+      maple.addColorStop(0, '#e3a360')
+      maple.addColorStop(0.21, '#f6cb84')
+      maple.addColorStop(0.48, '#f6d497')
+      maple.addColorStop(1, '#dca567')
+      ctx.fillStyle = maple
+      ctx.fillRect(0, 0, w, h)
+      ctx.save()
+      ctx.scale(w, h)
+      for (let i = 0; i < 113; i++) {
+        const y = (i + Math.sin(i * 22.56) * 0.5) / 113
+        ctx.strokeStyle = i % 3 ? 'rgba(129,67,15,.12)' : 'rgba(255,245,207,.28)'
+        ctx.lineWidth = 0.0014 + (i % 5) * 0.0005
+        ctx.beginPath()
+        ctx.moveTo(0, y)
+        ctx.bezierCurveTo(0.26, y - 0.033 * Math.sin(y * 16), 0.71, y + 0.035 * Math.cos(i / 6), 1, y - 0.012)
+        ctx.stroke()
+      }
+      ctx.restore()
+      const sun = ctx.createLinearGradient(0, 0, w, h * 0.35)
+      for (const [at, color] of [[0, '#ffe8a831'], [0.31, '#fff7c349'], [0.34, '#73391018'],
+        [0.42, '#73391015'], [0.46, '#fff9cc35'], [0.77, '#fff6c133'], [0.81, '#893f140f'], [1, '#91400d24']]) {
+        sun.addColorStop(at, color)
+      }
+      ctx.fillStyle = sun
+      ctx.fillRect(0, 0, w, h)
+      const bevel = ctx.createLinearGradient(0, 0, w, h)
+      bevel.addColorStop(0, '#fff6be')
+      bevel.addColorStop(0.48, '#c88139')
+      bevel.addColorStop(1, '#67331d')
+      ctx.strokeStyle = bevel
+      ctx.lineWidth = Math.max(2, size * 0.012)
+      ctx.strokeRect(0, 0, w, h)
+      ctx.font = 'bold ' + Math.round(cell * 0.43) + 'px Georgia, serif'
+      ctx.textBaseline = 'middle'
+      ctx.textAlign = 'center'
+      ctx.fillStyle = '#754522'
+      for (let i = 0; i < SIZE; i++) {
+        const [x, y] = cellCenter(i, i)
+        ctx.fillText(String.fromCharCode(65 + i), x, oy * 0.53)
+        ctx.fillText(SIZE - i, ox * 0.51, y)
+      }
+      ctx.strokeStyle = '#6f4524'
+      ctx.lineWidth = Math.max(0.8, size / 455)
       ctx.beginPath()
-      ctx.moveTo(0, y)
-      ctx.bezierCurveTo(0.26, y - 0.033 * Math.sin(y * 16), 0.71, y + 0.035 * Math.cos(i / 6), 1, y - 0.012)
+      for (let i = 0; i < SIZE; i++) {
+        ctx.moveTo(ox + i * cell, oy)
+        ctx.lineTo(ox + i * cell, oy + (SIZE - 1) * cell)
+        ctx.moveTo(ox, oy + i * cell)
+        ctx.lineTo(ox + (SIZE - 1) * cell, oy + i * cell)
+      }
       ctx.stroke()
-    }
-    ctx.restore()
-    ctx.strokeStyle = '#9b603a'
-    ctx.lineWidth = Math.max(2, size * 0.012)
-    ctx.strokeRect(0, 0, w, h)
-    ctx.strokeStyle = '#6f4524'
-    ctx.lineWidth = Math.max(0.8, size / 455)
-    ctx.beginPath()
-    for (let i = 0; i < SIZE; i++) {
-      ctx.moveTo(ox + i * cell, oy)
-      ctx.lineTo(ox + i * cell, oy + (SIZE - 1) * cell)
-      ctx.moveTo(ox, oy + i * cell)
-      ctx.lineTo(ox + (SIZE - 1) * cell, oy + i * cell)
-    }
-    ctx.stroke()
 
-    ctx.save()
-    ctx.fillStyle = '#51341e'
-    for (const [r, c] of [
-      [3, 3],
-      [3, 11],
-      [7, 7],
-      [11, 3],
-      [11, 11]
-    ]) {
-      const [x, y] = cellCenter(r, c)
-      ctx.beginPath()
-      ctx.arc(x, y, Math.max(2, cell * 0.12), 0, Math.PI * 2)
-      ctx.fill()
-    }
-    ctx.restore()
+      ctx.save()
+      ctx.fillStyle = '#51341e'
+      for (const [r, c] of [
+        [3, 3],
+        [3, 11],
+        [7, 7],
+        [11, 3],
+        [11, 11]
+      ]) {
+        const [x, y] = cellCenter(r, c)
+        ctx.beginPath()
+        ctx.arc(x, y, Math.max(2, cell * 0.12), 0, Math.PI * 2)
+        ctx.fill()
+      }
+      ctx.restore()
+    })
 
     if (!state) return
     const radius = cell * 0.44
@@ -111,7 +136,21 @@ export function createBoardView(canvas, fx = {}) {
     if (ghost && !state.winner && state.board[ghost[0] * SIZE + ghost[1]] === EMPTY) {
       const [x, y] = cellCenter(ghost[0], ghost[1])
       const stone = stoneOf(state.turn, state.first)
-      drawStone(ctx, x, y, radius, stone === BLACK, pending ? 0.55 : 0.3)
+      ctx.save()
+      ctx.strokeStyle = '#813a1b94'
+      ctx.lineWidth = 1.6
+      ctx.beginPath()
+      ctx.moveTo(ox, y)
+      ctx.lineTo(w - ox, y)
+      ctx.moveTo(x, oy)
+      ctx.lineTo(x, h - oy)
+      ctx.stroke()
+      drawStone(ctx, x, y, radius, stone === BLACK, pending ? 0.67 : 0.54)
+      ctx.strokeStyle = pending ? '#fff5cd' : '#9f4123'
+      ctx.beginPath()
+      ctx.arc(x, y, radius * 1.15, 0, Math.PI * 2)
+      ctx.stroke()
+      ctx.restore()
     }
 
     // 黑方的禁手点：画一个小红叉，提醒这里不能下
@@ -163,6 +202,21 @@ export function createBoardView(canvas, fx = {}) {
         ctx.stroke()
       }
       ctx.restore()
+      // 五颗相连棋子各留一圈金线，明信片保留最后一步的朱印。
+      ctx.strokeStyle = '#ffd75d'
+      ctx.lineWidth = Math.max(1, cell * 0.06)
+      for (const pos of state.winLine) {
+        const [px, py] = cellCenter(...pos)
+        ctx.beginPath()
+        ctx.arc(px, py, radius, 0, Math.PI * 2)
+        ctx.stroke()
+      }
+      const [px, py] = cellCenter(...state.lastMove)
+      ctx.beginPath()
+      ctx.arc(px, py, radius * 0.39, 0, Math.PI * 2)
+      ctx.fillStyle = '#b5311d'
+      ctx.fill()
+      ctx.stroke()
     }
   }
 
@@ -174,8 +228,7 @@ export function createBoardView(canvas, fx = {}) {
     const c = Math.round((x - metrics.ox) / metrics.cell)
     const r = Math.round((y - metrics.oy) / metrics.cell)
     if (!inBounds(r, c)) return null
-    const [cx, cy] = cellCenter(r, c)
-    if (Math.hypot(x - cx, y - cy) > metrics.cell * 0.48) return null
+    if (x < 0 || x >= rect.width || y < 0 || y >= rect.height) return null
     return [r, c]
   }
 

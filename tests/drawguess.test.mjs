@@ -10,6 +10,7 @@ import {
   createState,
   startRound,
   applyGuess,
+  albumResult,
   applyTimeout,
   advance,
   winnerOf,
@@ -205,4 +206,25 @@ test('补发也只给本轮画手，不能把答案发给猜手或响应上回�
   assert.equal(hostShouldSendWord(drawing(3), request), false)
   assert.equal(hostShouldSendWord(drawing(2), request), true)
   assert.equal(hostShouldSendWord({...drawing(2), phase: 'roundEnd'}, request), false)
+})
+
+test('截止时刻起拒绝猜词，迟到的旧回合答案不生效', () => {
+  const state = startRound(createState(),{round:2,drawer:'guest',word:'风筝',category:'物品',now:30})
+  const shot = {word:'风筝',guess:'风筝',now:state.endsAt-1,round:2}
+  assert.equal(applyGuess(state,shot).correct,true)
+  for (const extra of [{round:1},{now:state.endsAt},{now:state.endsAt+1},{now:NaN}]) {
+    assert.equal(applyGuess(state,{...shot,...extra}).ok,false)
+  }
+})
+
+test('合作画册至少一人猜中即共同完成，原对战胜负不受影响', () => {
+  const empty = createState()
+  assert.equal(albumResult(empty).winner,'team-loss')
+  const first = {...empty,points:{host:0,guest:100}}
+  assert.equal(albumResult(first).winner,'team-win')
+  assert.equal(albumResult(first).hits,1)
+  assert.equal(winnerOf(first),'guest')
+  const two = {...empty,points:{host:60,guest:100}}
+  assert.equal(albumResult(two).hits,2)
+  assert.equal(winnerOf(two),'guest')
 })

@@ -23,7 +23,7 @@ export function createState({undoLimit = UNDO_LIMIT, first = 'host'} = {}) {
 }
 
 export function inBounds(r, c) {
-  return r >= 0 && r < SIZE && c >= 0 && c < SIZE
+  return Number.isInteger(r) && Number.isInteger(c) && r >= 0 && r < SIZE && c >= 0 && c < SIZE
 }
 
 /** 先手执黑。first 是本局先手（默认房主） */
@@ -208,13 +208,14 @@ export function undoLast(state) {
 }
 
 /**
- * 能不能悔棋。悔棋是撤回「自己上一手」，所以要等对方下完、轮回到对方回合时才允许；
+ * 能不能悔棋。悔棋是撤回「自己上一手」，对方落子前才允许；
  * 每人每局次数有限。
  */
 export function canUndo(state, role) {
   if (state.winner) return {ok: false, error: '这一局已经结束了'}
+  if (role !== 'host' && role !== 'guest') return {ok: false, error: '请求者不在对局中'}
   if ((state.undoLeft?.[role] ?? 0) <= 0) return {ok: false, error: '本局悔棋次数已经用完'}
-  if (state.turn === role) return {ok: false, error: '悔棋是撤回你自己上一手，得等对方下完这一手'}
+  if (state.turn === role) return {ok: false, error: '只能在自己落子后、对方落子前悔棋'}
   if (!state.moves) return {ok: false, error: '还没有可以撤回的棋'}
   return {ok: true}
 }
@@ -229,4 +230,23 @@ export function applyUndo(state, role) {
     ok: true,
     state: {...undone.state, undoLeft: {...state.undoLeft, [role]: state.undoLeft[role] - 1}}
   }
+}
+
+// 第几手相同也可能是撤回后重下。额外记录双方剩余次数以区别两份局面。
+export function undoRequest(state, role, roundId, serial) {
+  if (!state || !canUndo(state, role).ok) return null
+  const revision = [state.moves, state.undoLeft.host, state.undoLeft.guest].join('/')
+  return {type: 'req', role, roundId, serial, revision}
+}
+
+export function currentUndo(request, state, role, roundId) {
+  if (!request || !Number.isSafeInteger(request.serial) || request.serial < 1) return false
+  const current = undoRequest(state, role, roundId, request.serial)
+  return Boolean(current && current.role === request.role && request.roundId === roundId &&
+    request.revision === current.revision)
+}
+
+export function acceptsUndo(request, response, state, role, roundId) {
+  return currentUndo(request, state, role, roundId) && response?.type === 'res' &&
+    response.ok === true && response.serial === request.serial && currentUndo(response, state, role, roundId)
 }

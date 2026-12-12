@@ -3,7 +3,7 @@ import {createCountdown, createHud, createLoop} from '../../core/gamekit.js'
 import {createTurnInput} from '../../core/turn-input.js'
 import {createState, roleAt, aimAt, powerAt, applyShot, courseFor} from './logic.js'
 import {botShot} from './bot.js'
-import {createLane, targetIndex, FLIGHT_MS, REPLAY_MS} from './view.js'
+import {createLane, targetIndex, FLIGHT_MS, REPLAY_MS, ringPrint} from './view.js'
 
 export function createInitial(ctx) {
   const room = ctx.room()
@@ -123,8 +123,8 @@ export function mount(container, ctx) {
       (shot.points ? '套中，得 ' + shot.points + ' 分' : '未套中，得 0 分')
     hud.setRoleScores(state.score)
     updateHud()
-    ctx.audio.play(shot.points ? 'correct' : 'wall')
-    ctx.haptics.buzz(12)
+    ctx.audio.play(shot.points === 3 ? 'glass' : shot.points ? 'correct' : 'wood')
+    ctx.haptics.buzz(shot.points === 3 ? [12,25,16] : 12)
     if (!ctx.fx.reduced) lane.impact(shot, ctx.fx)
   }
 
@@ -180,6 +180,7 @@ export function mount(container, ctx) {
       if (!feedback || feedback.landed) hud.setRoleScores(next.score)
       updateHud()
     },
+    postcard: () => ringPrint(state),
     onAction: input.receive,
     destroy() {
       input.destroy()

@@ -39,6 +39,31 @@ let sessionSeq = 0
  * 房间会话：把网络层包装成「大厅 → 准备 → 开始 → 对局 → 结算」的业务流程。
  * 房主是唯一权威（只有房主能写 room / game 状态）。
  */
+function preferences(game) {
+  return ['drawguess', 'airhockey'].includes(game) ? 1 : 0
+}
+
+function target(game, variant) {
+  return game === 'airhockey' && variant === 1 ? 1 : GAMES[game].matchTarget
+}
+
+function resultPhase(st) {
+  return st?.phase === 'matchEnd' || st?.phase === 'roundEnd'
+}
+
+// 只保存结算后的进度及配置，聊天、猜词和画布不写入进度。
+function resume(st) {
+  const coopLevel = st.game === 'starbridge' && st.winner === 'team-win'
+    ? ((st.coopLevel || 0) + 1) % (st.contentVersion === 2 ? BRIDGE_LEVELS.length : 3) : st.coopLevel || 0
+  const cycle = resultPhase(st) && st.contentVersion === 2 && ['rings', 'memory'].includes(st.game)
+  return {
+    round: st.phase === 'matchEnd' ? 1 : st.round + (resultPhase(st) ? 1 : 0),
+    scores: st.phase === 'matchEnd' ? {host: 0, guest: 0} : st.scores,
+    recent: st.phase === 'matchEnd' ? st.scores : st.recent || null,
+    first: st.first, coopLevel, variant: cycle ? ((st.variant || 0) + 1) % 3 : st.variant || 0
+  }
+}
+
 export class Session {
   constructor(net, {pinnedStrategy = null} = {}) {
     this.id = ++sessionSeq
@@ -74,7 +99,9 @@ export class Session {
     this.pingTimer = setInterval(() => this.pingOnce(), 3000)
     this.strategyTimer = setInterval(() => this.tickStrategy(), 3000)
     this.turnTimer = setInterval(() => this.tickTurn(), 60000)
-    this.syncServerTime()
+    this.choosing = false
+    this.starting = false
+    if (!net.local) this.syncServerTime()
   }
 
   /** TURN 凭证该续期时提前续期，并把新凭证（含过期时间）发给对端 */
@@ -96,23 +123,37 @@ export class Session {
 
   /* ---------- 创建 / 加入 ---------- */
 
-  static async host({game, roomId, identity, strategy}) {
+  static async practice(game, level = 'normal') {
+    if (!GAMES[game]?.hasBot) throw new Error('这款游戏需要两人游玩')
+    const {practiceRoom} = await import('./practice.js')
+    const s = await Session.host({game, local: practiceRoom()})
+    s.addBot({level})
+    return s
+  }
+
+  static async host({game, roomId, identity, strategy, local}) {
     const savedGame = roomId && store.hostRoomGame(roomId)
     const savedProgress = roomId && store.hostRoomProgress(roomId)
-    const net = await NetRoom.open({mode: 'host', baseCode: randomCode(), roomId, identity, strategy})
+    const net = local || await NetRoom.open({mode: 'host', baseCode: randomCode(), roomId, identity, strategy})
     const session = new Session(net, {pinnedStrategy: strategy})
     await session.publishProfile()
     const restored = net.roomState.get()
     const gameId = [game, savedGame, restored?.game].find(isGameId) || 'gomoku'
-    const progress = (gameId === savedGame && savedProgress) ||
+    let progress = (gameId === savedGame && savedProgress) ||
       (restored?.v === 1 && restored.game === gameId ? restored : null)
+    const shelf = savedProgress?.shelf || {}
+    if (progress?.finished || progress?.cleared || progress?.settled) {
+      progress = resume({...progress, game: gameId, winner: progress.cleared ? 'team-win' : '',
+        phase: progress.finished ? 'matchEnd' : 'roundEnd'})
+    }
+    progress = progress || shelf[gameId]
     if (roomId) await net.gameState.set(null)
     await net.roomState.set({
-      v: 1,
+      v: 1, cabin: 3, ticket: Date.now(), shelf, recent: progress?.recent || null,
       phase: 'lobby',
       game: gameId,
       coopLevel: progress?.coopLevel || 0,
-      variant: progress?.variant || 0,
+      variant: progress?.variant ?? preferences(gameId),
       contentVersion: 2,
       round: progress?.round || 1,
       scores: progress?.scores || {host: 0, guest: 0},
@@ -124,7 +165,7 @@ export class Session {
       winner: null,
       note: '',
       endedAt: 0,
-      matchTarget: GAMES[gameId].matchTarget
+      matchTarget: target(gameId, progress?.variant ?? preferences(gameId))
     })
     return session
   }
@@ -141,7 +182,7 @@ export class Session {
 
   async publishProfile() {
     const name = (store.get('name') || '').trim() || '玩家'
-    await this.net.profile.set({name, avatar: store.get('avatar') || '🦊', contentVersion: 2, ready: false})
+    await this.net.profile.set({name, avatar: store.get('avatar') || '🦊', contentVersion: 2, cabin: 3, ready: false})
   }
 
   /* ---------- 派生数据 ---------- */
@@ -348,17 +389,17 @@ export class Session {
       return
     }
     this.lastRoom = next
-    if (this.isHost && next.v === 1 && isGameId(next.game)) {
+    if (this.isHost && !this.net.local && next.v === 1 && isGameId(next.game)) {
       store.rememberHostRoom(this.net.roomId, next.game, next)
     }
     if (!this.isHost && next.phase === 'countdown' && next.countdownMs) {
       this.skew = next.startedAt - Date.now() - next.countdownMs
     }
-    if (!this.isHost && prev && (prev.game !== next.game || prev.round !== next.round ||
+    if (!this.isHost && prev && (prev.game !== next.game || prev.round !== next.round || prev.ticket !== next.ticket ||
         (next.phase === 'lobby' && prev.phase === 'matchEnd'))) {
       // 换游戏或新的一局：客人需要重新准备
       const mine = this.net.profile.get()
-      if (mine?.ready) this.net.profile.set((p) => ({...p, ready: false}))
+      if (mine?.ready && next.phase === 'lobby') this.net.profile.set((p) => ({...p, ready: false}))
     }
     if (prev && prev.phase !== next.phase) this.gameInstance?.onPhase?.(next.phase, next)
     this.status = this.computeStatus()
@@ -529,7 +570,10 @@ export class Session {
     if (this.isHost) {
       const st = this.state
       if (st && st.phase !== 'lobby') this.resetToLobby('对方离开了房间，本局已结束')
-      else toast('对方离开了房间')
+      else {
+        if (st) this.net.roomState.set(p => ({...p, votes: null, ticket: p.ticket + 1}))
+        toast('对方离开了房间')
+      }
     } else if (!this.hostId || userId === this.hostId) {
       this.hostLeft = true
     } else {
@@ -603,6 +647,12 @@ export class Session {
 
   handleAction(name, data, context) {
     const from = context?.userId
+    if (name === 'tablepick') {
+      if (this.isHost && from && from === this.otherId && Number.isSafeInteger(data?.ticket)) {
+        this.choose(data.game, 'guest', data.ticket)
+      }
+      return
+    }
     if (name === 'rematch') {
       this.onRematch(data, from)
       return
@@ -694,7 +744,7 @@ export class Session {
   applySwapFirst(message = '已交换先后手') {
     if (!this.isHost || !this.canSwapFirst()) return
     const next = this.firstMover === 'guest' ? 'host' : 'guest'
-    this.net.roomState.set((p) => ({...p, first: next}))
+    this.net.roomState.set((p) => ({...p, first: next, ticket: p.ticket + 1, votes: null}))
     toast(message, 'good')
     audio.play('ready')
   }
@@ -702,7 +752,7 @@ export class Session {
   /* ---------- 房主操作 ---------- */
 
   async setReady(ready) {
-    await this.net.profile.set((p) => ({...p, ready: Boolean(ready)}))
+    await this.net.profile.set((p) => ({...p, ready: Boolean(ready), readyFor: this.state?.ticket}))
     audio.play(ready ? 'ready' : 'click')
   }
 
@@ -714,24 +764,71 @@ export class Session {
     return this.net.profile.getAll?.()?.[this.otherId]?.contentVersion === 2 ? 2 : 1
   }
 
+  get features() {
+    if (this.bot) return 3
+    if (!this.isHost) return this.state?.cabin === 3 ? 3 : 0
+    return !this.otherId || this.net.profile.getAll?.()?.[this.otherId]?.cabin === 3 ? 3 : 0
+  }
+
+  // 用本轮票号隔离迟到的请求。换游戏时双方都能提议，房主独自等人时可直接选。
+  async choose(game, role = 'host', ticket = this.state?.ticket) {
+    const st = this.state
+    if (!st || !this.features || this.choosing || ticket !== st.ticket ||
+        (!resultPhase(st) && st.phase !== 'lobby') || (game !== null && !isGameId(game))) return
+    if (!this.isHost) return this.net.send('tablepick', {game, ticket})
+    if (role === 'guest' && (!this.hasRealPeer() || this.bot)) return
+    if (this.net.local && game && !GAMES[game].hasBot) return
+    const votes = {...st.votes, [role]: game}
+    if (game && (!this.hasRealPeer() || this.bot || (votes.host === game && votes.guest === game))) {
+      this.choosing = true
+      try {
+        if (game === st.game && resultPhase(st)) {
+          await this.confirmRematch()
+          if (this.otherId) await this.start(true)
+        } else if (game !== st.game) {
+          await this.changeGame(game)
+        }
+      } finally {
+        this.choosing = false
+      }
+      return
+    }
+    await this.net.roomState.set(p => p.ticket === ticket ? {...p, votes} : p)
+  }
+
   async setVariant(variant) {
     const st = this.state
     if (!this.isHost || st?.phase !== 'lobby' || this.contentVersion < 2 ||
-        !['rings', 'memory'].includes(st.game) || ![0, 1, 2].includes(variant)) return
-    await this.net.roomState.set(p => ({...p, variant}))
+        !GAMES[st.game].options?.[variant] || !Number.isInteger(variant) || variant === st.variant ||
+        (!this.features && ['airhockey', 'drawguess'].includes(st.game))) return
+    await this.net.roomState.set(p => ({...p, variant, matchTarget: target(p.game, variant), votes: null, ticket: p.ticket + 1}))
   }
 
   canStart() {
     const st = this.state
     if (!this.isHost || !st || st.phase !== 'lobby') return false
     const other = this.players().find((p) => !p.isSelf)
-    return Boolean(other && other.online && other.ready)
+    return Boolean(other && other.online && other.ready && (!this.features || this.bot ||
+      this.net.profile.getAll()?.[other.id]?.readyFor === st.ticket))
   }
 
-  async start() {
-    if (!this.canStart()) return false
+  async start(agreed = false) {
+    if (this.starting || !this.isHost || this.state?.phase !== 'lobby' || (!agreed && !this.canStart())) return false
+    this.starting = true
+    try {
+      return await this.startRound()
+    } finally {
+      this.starting = false
+    }
+  }
+
+  async startRound() {
     const st = this.state
     const mod = await this.loadGame(st.game)
+    if (this.state?.ticket !== st.ticket || !this.otherId) return false
+    const features = this.features
+    const variant = this.contentVersion === 2 && (features || !['airhockey','drawguess'].includes(st.game))
+      ? st.variant || 0 : 0
     // 上一局的对局模块可能还挂着（结算、准备阶段都没拆）：先拆掉，
     // 免得它收到新一局的状态（换游戏时字段对不上会直接报错）
     this.unmountGame()
@@ -740,7 +837,7 @@ export class Session {
     await this.net.roomState.set((p) => ({
       ...p,
       contentVersion: this.contentVersion,
-      variant: this.contentVersion === 2 ? p.variant || 0 : 0,
+      variant, features, matchTarget: target(st.game, variant), votes: null, ticket: p.ticket + 1,
       coopLevel: this.contentVersion === 2 ? p.coopLevel || 0 : (p.coopLevel || 0) % 3,
       phase: 'countdown',
       startedAt,
@@ -765,22 +862,19 @@ export class Session {
   async changeGame(gameId) {
     if (!this.isHost || !isGameId(gameId)) return
     const st = this.state
-    if (st && st.phase !== 'lobby') return
-    if (this.bot && !GAMES[gameId].hasBot) this.removeBot({silent: true})
+    if (!st || (st.phase !== 'lobby' && !resultPhase(st)) || st.game === gameId) return
+    if (this.bot && !GAMES[gameId].hasBot) {
+      if (this.net.local) return
+      this.removeBot({silent: true})
+    }
+    const shelf = {...st.shelf, [st.game]: resume(st)}
+    const saved = shelf[gameId] || {round: 1, scores: {host: 0, guest: 0}, first: 'host',
+      coopLevel: 0, variant: preferences(gameId), recent: null}
     await this.net.gameState.set(null)
-    await this.net.roomState.set((p) => ({
-      ...p,
-      game: gameId,
-      coopLevel: 0,
-      variant: 0,
-      contentVersion: this.contentVersion,
-      phase: 'lobby',
-      round: 1,
-      scores: {host: 0, guest: 0},
-      winner: null,
-      note: '',
-      startedAt: 0,
-      matchTarget: GAMES[gameId].matchTarget
+    await this.net.roomState.set(p => ({
+      ...p, ...saved, game: gameId, shelf, votes: null, ticket: p.ticket + 1,
+      contentVersion: this.contentVersion, phase: 'lobby', winner: null, note: '',
+      startedAt: 0, endedAt: 0, matchTarget: target(gameId, saved.variant)
     }))
     audio.play('click')
   }
@@ -790,7 +884,7 @@ export class Session {
     if (!this.isHost) return
     const st = this.state
     if (!st || (st.phase !== 'playing' && st.phase !== 'countdown')) return
-    if (GAMES[st.game]?.cooperative) {
+    if (GAMES[st.game]?.cooperative || (st.game === 'drawguess' && st.features === 3 && st.variant === 1)) {
       if (!['team-win', 'team-loss'].includes(winner)) return
       await this.net.roomState.set(p => ({...p, phase:'roundEnd', winner, note, endedAt:Date.now()}))
       return
@@ -808,25 +902,9 @@ export class Session {
     if (!st || !['roundEnd','matchEnd'].includes(st.phase)) return
     this.pendingRematch = false
     await this.net.gameState.set(null)
-    const variant = st.contentVersion === 2 && ['rings', 'memory'].includes(st.game)
-      ? ((st.variant || 0) + 1) % 3 : 0
-    if (GAMES[st.game]?.cooperative) {
-      const level = st.coopLevel || 0
-      const coopLevel = st.winner === 'team-win' ? (level + 1) % (st.contentVersion === 2 ? BRIDGE_LEVELS.length : 3) : level
-      await this.net.roomState.set(p => ({...p, coopLevel, phase:'lobby', round:p.round+1, winner:null, note:''}))
-    } else if (st.phase === 'matchEnd') {
-      await this.net.roomState.set((p) => ({
-        ...p,
-        phase: 'lobby',
-        variant,
-        scores: {host: 0, guest: 0},
-        round: 1,
-        winner: null,
-        note: ''
-      }))
-    } else {
-      await this.net.roomState.set((p) => ({...p, variant, phase: 'lobby', round: p.round + 1, winner: null, note: ''}))
-    }
+    await this.net.roomState.set(p => ({
+      ...p, ...resume(p), votes: null, ticket: p.ticket + 1, phase: 'lobby', winner: null, note: ''
+    }))
   }
 
   declineRematch() {
@@ -838,7 +916,7 @@ export class Session {
   async resetToLobby(message) {
     if (!this.isHost) return
     await this.net.gameState.set(null)
-    await this.net.roomState.set((p) => ({...p, phase: 'lobby', winner: null, note: '', startedAt: 0}))
+    await this.net.roomState.set((p) => ({...p, ...resume(p), votes: null, ticket: p.ticket + 1, phase: 'lobby', winner: null, note: '', startedAt: 0}))
     if (message) toast(message, 'bad')
   }
 

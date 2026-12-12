@@ -114,3 +114,10 @@ export function applyTurn(state, role, move) {
   else if (!next.left) next.result = 'team-loss'
   return next
 }
+
+// 提示只是轻敲桥片，不改变棋盘和共享步数。双方各自核对冷却时间和桥片版本。
+export function canNudge(state, role, move, now, last) {
+  if (!state || !move || state.result || move.roundId !== state.roundId || !Number.isInteger(move.i)) return false
+  const cell = LEVELS[state.level].cells[move.i]
+  return Boolean(cell && cell.role !== role && state.turns[move.i] === move.version && now - last >= 2000)
+}

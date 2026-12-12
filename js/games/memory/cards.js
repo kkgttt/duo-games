@@ -233,3 +233,79 @@ export function paintCard(canvas, variant, id) {
       break
   }
 }
+
+// 同一套牌共用一张烫金原版，无论牌面是什么都不会透出线索。
+export function gildedBack(variant) {
+  const card = document.createElement('canvas')
+  card.width = card.height = 200
+  const ctx = card.getContext('2d')
+  ctx.scale(2, 2)
+  const colors = [
+    ['#39735c', '#155e53', '#bee095'],
+    ['#3e93a0', '#144568', '#a2ece3'],
+    ['#795a94', '#29285e', '#e3c0fb']
+  ][variant]
+  function shape(d, fill, stroke, weight = 1) {
+    const path = new Path2D(d)
+    if (fill) {
+      ctx.fillStyle = fill
+      ctx.fill(path)
+    }
+    if (stroke) {
+      ctx.strokeStyle = stroke
+      ctx.lineWidth = weight
+      ctx.stroke(path)
+    }
+  }
+  function disc(x, y, r, fill) {
+    ctx.beginPath()
+    ctx.arc(x, y, r, 0, Math.PI * 2)
+    ctx.fillStyle = fill
+    ctx.fill()
+  }
+  ctx.lineCap = 'round'
+  ctx.lineJoin = 'round'
+  const foil = ctx.createLinearGradient(0, 0, 60, 94)
+  foil.addColorStop(0, '#e7b44c')
+  foil.addColorStop(0.36, '#fff8c1')
+  foil.addColorStop(0.64, '#edbc64')
+  foil.addColorStop(1, '#ffdc86')
+  const ink = ctx.createLinearGradient(0, 0, 100, 94)
+  ink.addColorStop(0, colors[0])
+  ink.addColorStop(1, colors[1])
+  ctx.fillStyle = ink
+  ctx.fillRect(0, 0, 100, 100)
+  for (let i = 0; i < 26; i++) {
+    ctx.save()
+    ctx.translate(50, 50)
+    ctx.rotate(i * Math.PI / 13)
+    shape('M0 0 L-3 66 L3 66 Z', '#fff6b611')
+    ctx.restore()
+  }
+  shape('M17 6 H83 Q94 6 94 17 V83 Q94 94 83 94 H17 Q6 94 6 83 V17 Q6 6 17 6Z', null, foil, 1.8)
+  for (let corner = 0; corner < 4; corner++) {
+    shape('M15 9 Q17 15 22 16 Q17 16 15 23 Q14 17 9 16 Q14 15 15 9', foil)
+    shape('M23 11 Q29 9 36 11 M88 25 Q90 32 88 39', null, colors[2], 1.3)
+    shape('M40 16 Q48 13 50 8 Q52 13 60 16 Q52 18 50 23 Q48 18 40 16', null, foil, 1.4)
+    disc(50, 16, 2, foil)
+    disc(25, 24, 1.4, foil)
+    ctx.translate(100, 0)
+    ctx.rotate(Math.PI / 2)
+  }
+  disc(50, 50, 27, foil)
+  disc(50, 50, 25, colors[1])
+  disc(50, 50, 23.5, colors[0])
+  if (variant === 0) {
+    shape('M51 45 C25 31 32 70 47 67 Q50 66 53 67 C68 69 76 31 51 45 Z', foil, colors[1], 1.5)
+    shape('M50 48 Q49 40 41 35 M49 41 Q52 30 63 34 Q59 43 49 41', colors[2], colors[1], 1.7)
+    shape('M44 48 Q39 50 41 56', null, snow, 2.4)
+  } else if (variant === 1) {
+    shape('M35 54 L49 30 V54 Z M53 35 L65 53 H53Z M33 57 H68 L61 64 H40Z', foil)
+    shape('M35 67 Q40 63 45 67 Q50 63 55 67 Q60 63 65 67', null, colors[2], 1.8)
+  } else {
+    shape('M51 29 C33 50 49 60 68 52 C59 79 26 68 33 46 Q37 33 51 29', foil)
+    shape('M59 31 Q60 40 69 41 Q60 42 59 50 Q58 42 49 41 Q58 40 59 31', snow)
+    disc(54, 62, 1.7, snow)
+  }
+  return card
+}

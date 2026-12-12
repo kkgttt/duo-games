@@ -1,7 +1,7 @@
-import {createSim, setPaddle, step, snapshotOf, scorerOf, clampPaddle, TABLE, WIN_SCORE, STEP} from './logic.js'
+import {createSim, setPaddle, step, snapshotOf, scorerOf, clampPaddle, TABLE, matchRules, matchResult, STEP} from './logic.js'
 import {createHockeyView} from './view.js'
 import {createHockeyBot} from './bot.js'
-import {createHud, createCountdown, createLoop, fitBox} from '../../core/gamekit.js'
+import {createHud, createCountdown, createLoop} from '../../core/gamekit.js'
 import {el} from '../../core/ui.js'
 
 export function createInitial() {
@@ -9,14 +9,27 @@ export function createInitial() {
 }
 
 export function mount(container, ctx) {
+  const rules = matchRules(ctx.room())
   const hud = createHud(ctx)
   const canvas = el('canvas', {'aria-label': '冰球台'})
   const wrap = el('div', {class: 'stage'}, el('div', {class: 'hockey-wrap'}, canvas))
   container.append(hud.node, wrap)
   const countdown = createCountdown(ctx, wrap)
   const view = createHockeyView(canvas, {rotated: !ctx.isHost, fx: ctx.fx})
-  // 球台按舞台实际宽高取小的一边，矮屏（横屏手机、桌面窗口）下不压住比分条
-  const fit = fitBox(wrap.firstChild, {ratio: 1.7})
+  // 横屏将本方球门转到左侧，指针、冰球和粒子共用同一坐标变换。
+  function fitRink() {
+    const {clientWidth: w, clientHeight: h} = wrap
+    if (!w || !h) return
+    const width = w > h ? TABLE.h : TABLE.w
+    const height = w > h ? TABLE.w : TABLE.h
+    const scale = Math.min(w / width, h / height)
+    wrap.firstChild.style.width = Math.floor(width * scale) + 'px'
+    wrap.firstChild.style.height = Math.floor(height * scale) + 'px'
+  }
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(fitRink) : null
+  observer?.observe(wrap)
+  window.addEventListener('resize', fitRink)
+  fitRink()
 
   const sim = createSim() // 房主：权威模拟；客人：只借用初始球拍位置
   const myRole = ctx.role
@@ -41,9 +54,11 @@ export function mount(container, ctx) {
   let acc = 0
   let stepCount = 0
   let lastScore = null
+  let finalPuck = null
   let impact = null
   let impactAt = -Infinity
   let bannerTimer = 0
+  let remaining = -1
 
   const banner = el('div', {class: 'banner', role: 'status', hidden: true})
   wrap.append(banner)
@@ -62,15 +77,15 @@ export function mount(container, ctx) {
   function updateHud(score = ctx.state()?.score || {host: 0, guest: 0}) {
     const room = ctx.room()
     hud.setPlayers()
-    hud.setLabel(room ? `第 ${room.round} 局 · 先得 ${WIN_SCORE} 分` : '')
+    hud.setLabel(rules.deadline ? '先得 3 分' : room ? `第 ${room.round} 局 · 先得 ${rules.target} 分` : '')
     hud.setScore(score[myRole], score[theirRole])
-    hud.setTurn(myRole === 'host' ? '你是蓝方' : '你是橙方', true)
+    hud.setTurn(myRole === 'host' ? '蓝方' : '橙方', true)
   }
 
   function burst(x, y, color, count, kind) {
     if (!metrics || !ctx.fx || ctx.fx.reduced) return
     const rect = canvas.getBoundingClientRect()
-    const [vx, vy] = view.toView(x, y)
+    const [vx, vy] = view.toView(x, y, metrics.horizontal)
     ctx.fx.burst(rect.left + metrics.ox + vx * metrics.scale, rect.top + metrics.oy + vy * metrics.scale, color, count, kind)
   }
 
@@ -79,9 +94,21 @@ export function mount(container, ctx) {
     if (now - impactAt < 65 || ended) return
     impactAt = now
     if (ctx.isHost) impact = [type, Math.round(x), Math.round(y)]
-    ctx.audio.play(type)
+    ctx.audio.play(type === 'wall' ? 'glass' : type)
     if (type === 'hit') ctx.haptics.buzz(9)
     burst(x, y, type === 'hit' ? '#ea7831' : '#388e9b', type === 'hit' ? 7 : 4, 'spark')
+  }
+
+  function publishScore(now, atBuzzer = false) {
+    const score = {...sim.score}
+    const winner = matchResult(rules, score, now)
+    if (winner) ended = true
+    const next = {t: 'airhockey', score, winner}
+    // 决胜球只在结算时附上进球点。最后一帧停在球门，不跳回重新开球的中线。
+    if (winner && !atBuzzer && ctx.room().features === 3) next.landing = sim.landing
+    ctx.setState(next).then(() => {
+      if (winner) ctx.endRound(winner, (atBuzzer ? '时间到 · ' : '') + score.host + ' : ' + score.guest)
+    })
   }
 
   function handleEvents(events) {
@@ -89,21 +116,14 @@ export function mount(container, ctx) {
       if (event === 'hit' || event === 'wall') {
         playImpact(event, sim.puck.x, sim.puck.y)
       } else if (event.startsWith('goal:')) {
-        const scorer = event.slice(5)
         impact = null
-        const score = {host: sim.score.host, guest: sim.score.guest}
-        const winner = score[scorer] >= WIN_SCORE ? scorer : null
-        ctx.setState({t: 'airhockey', score, winner})
-        if (winner) {
-          ended = true
-          ctx.endRound(winner, `${score.host} : ${score.guest}`)
-        }
+        publishScore(ctx.now())
       }
     }
   }
 
   function render() {
-    if (ctx.isHost) return {puck: sim.puck, paddles: sim.paddles}
+    if (ctx.isHost) return {puck: finalPuck || sim.puck, paddles: sim.paddles}
     let puck = {x: TABLE.w / 2, y: TABLE.h / 2, vx: 0, vy: 0}
     if (latest) {
       if (latest.p) {
@@ -119,7 +139,7 @@ export function mount(container, ctx) {
       }
     }
     return {
-      puck,
+      puck: finalPuck || puck,
       paddles: {
         [myRole]: myPaddle,
         [theirRole]: peerPaddle || sim.paddles[theirRole]
@@ -132,7 +152,7 @@ export function mount(container, ctx) {
   let pressed = false
 
   function applyPointer(event) {
-    if (!metrics || ended) return
+    if (!metrics || !metrics.scale || ended) return
     const [x, y] = view.toWorld(event, metrics)
     const next = clampPaddle(myRole, x, y)
     myPaddle = next
@@ -164,6 +184,17 @@ export function mount(container, ctx) {
 
   const loop = createLoop((dt) => {
     countdown.update()
+    if (rules.deadline && !ended) {
+      const now = ctx.now()
+      const seconds = Math.max(0, Math.min(90, Math.ceil((rules.deadline - now) / 1000)))
+      if (seconds !== remaining) {
+        remaining = seconds
+        hud.setTimer(seconds + 's')
+        hud.node.classList.toggle('arcade-final', seconds <= 10)
+      }
+      // 先检查房主时钟，切后台再回来不会补算截止后的进球。
+      if (!seconds && ctx.isHost && ctx.live()) publishScore(now, true)
+    }
     if (ctx.isHost && !ended && ctx.live()) {
       acc += dt / 1000
       let guard = 0
@@ -197,9 +228,27 @@ export function mount(container, ctx) {
         const [x, y] = view.goal(scorer)
         burst(x, y, mine ? '#279661' : '#db5739', 14, 'star')
       }
-      if (next.winner) ended = true
+      if (next.winner) {
+        ended = true
+        if (Number.isFinite(next.landing?.x) && Number.isFinite(next.landing?.y)) {
+          finalPuck = {...next.landing, vx: 0, vy: 0}
+          metrics = view.draw(render())
+        }
+      }
       lastScore = {...next.score}
       updateHud(lastScore)
+    },
+
+    postcard() {
+      let frame = canvas
+      if (canvas.width < canvas.height) {
+        frame = el('canvas', {width: canvas.height, height: canvas.width})
+        const g = frame.getContext('2d')
+        g.transform(0, 1, -1, 0, frame.width, 0)
+        g.drawImage(canvas, 0, 0)
+      }
+      return {canvas: frame, caption: (rules.deadline ? '极光快赛' : '经典七分') + ' · 我 ' +
+        (lastScore?.[myRole] ?? 0) + ' : ' + (lastScore?.[theirRole] ?? 0) + ' 对方'}
     },
 
     onPhase() {
@@ -220,7 +269,8 @@ export function mount(container, ctx) {
       loop.destroy()
       countdown.destroy()
       hud.destroy()
-      fit()
+      observer?.disconnect()
+      window.removeEventListener('resize', fitRink)
       bot?.destroy()
       ctx.setBot?.(null)
       clearTimeout(bannerTimer)

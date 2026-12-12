@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {createState, LEVELS, applyTurn, litCells, maskAt} from '../js/games/starbridge/logic.js'
+import {createState, LEVELS, applyTurn, canNudge, litCells, maskAt} from '../js/games/starbridge/logic.js'
 import {nextBridgeMove} from '../js/games/starbridge/bot.js'
 import {createInitial} from '../js/games/starbridge/index.js'
 
@@ -89,4 +89,19 @@ test('共享步数耗尽后原图可重试', () => {
   assert.equal(s.left, 0)
   assert.equal(applyTurn(s, 'host', {roundId: 5, i, version: s.turns[i]}), s)
   assert.deepEqual(createState(s.level, 6).turns, Array(25).fill(0))
+})
+
+test('只能轻敲伙伴的桥片，不扣步、不允许过期或两秒内连续提示', () => {
+  const state = createState(0,300)
+  const move = {roundId:300, i:11, version:0}
+  const before = JSON.stringify(state)
+  assert.ok(canNudge(state,'host',move,2000,0))
+  assert.equal(JSON.stringify(state),before)
+  assert.equal(canNudge(state,'host',move,3999,2000),false)
+  assert.ok(canNudge(state,'host',move,4000,2000))
+  assert.equal(canNudge(state,'guest',move,4000,2000),false)
+  for (const changed of [{roundId:299},{i:2},{i:26},{version:1}]) {
+    assert.equal(canNudge(state,'host',{...move,...changed},4000,2000),false)
+  }
+  assert.equal(canNudge({...state,result:'team-win'},'host',move,4000,2000),false)
 })

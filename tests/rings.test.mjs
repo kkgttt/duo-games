@@ -3,6 +3,7 @@ import assert from 'node:assert/strict'
 import {
   createState,
   applyShot,
+  recapRounds,
   roleAt,
   TARGETS,
   COURSES,
@@ -115,4 +116,21 @@ test('胜方按五组累计分判定', () => {
     s = applyShot(s, role, move)
   }
   assert.equal(s.winner, 'host')
+})
+
+test('五轮复盘的红蓝环跟随投手身份，与轮流先后手无关', () => {
+  let state = createState(21,2)
+  for (let seq=0;seq<10;seq++) {
+    const role = roleAt(seq)
+    state = applyShot(state,role,{roundId:21,seq,angle:0,power:seq/10})
+  }
+  const rows = recapRounds(state)
+  assert.equal(rows.length,5)
+  rows.forEach((row,i) => {
+    assert.equal(row.target,COURSES[2].targets[i])
+    for (const role of ['host','guest']) {
+      const seq = roleAt(i*2)===role ? i*2 : i*2+1
+      assert.equal(row[role],state.shots[seq])
+    }
+  })
 })

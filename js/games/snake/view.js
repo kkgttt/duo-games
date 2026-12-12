@@ -18,32 +18,67 @@ function disc(ctx, x, y, radius, color, edge) {
   }
 }
 
-function board(ctx) {
-  ctx.fillStyle = '#fff9e4'
+function garden(width, height) {
+  const layer = document.createElement('canvas')
+  layer.width = width
+  layer.height = height
+  const ctx = layer.getContext('2d')
+  ctx.scale(width / COLS, height / ROWS)
+  const paint = ctx.createLinearGradient(0, 0, 0, ROWS)
+  paint.addColorStop(0, '#e8f6c9')
+  paint.addColorStop(0.56, '#cae9b5')
+  paint.addColorStop(1, '#a9dbb0')
+  ctx.fillStyle = paint
   ctx.fillRect(0, 0, COLS, ROWS)
-  ctx.beginPath()
-  for (let x = 1; x < COLS; x++) {
-    ctx.moveTo(x, 0)
-    ctx.lineTo(x, ROWS)
+  for (let i = 0; i < COLS * ROWS; i++) {
+    const x = i % COLS
+    const y = Math.floor(i / COLS)
+    if (i % 2) {
+      ctx.fillStyle = '#fffccd58'
+      ctx.fillRect(x, y, 1, 1)
+    }
+    if (i % 23 === 15 || i % 29 === 17) {
+      for (let j = 0; j < 5; j++) {
+        const angle = j * Math.PI * 2 / 5
+        disc(ctx, x + 0.5 + Math.cos(angle) * 0.12, y + 0.5 + Math.sin(angle) * 0.12, 0.09, '#fffef1a8')
+      }
+      disc(ctx, x + 0.5, y + 0.5, 0.074, '#ecaf5499')
+    } else if (i % 7 === 0) {
+      ctx.fillStyle = '#47a9793f'
+      for (const s of [-1, 1]) {
+        ctx.beginPath()
+        ctx.ellipse(x + 0.5 + s * 0.09, y + 0.53, 0.065, 0.16, s * 0.6, 0, Math.PI * 2)
+        ctx.fill()
+      }
+    }
   }
-  for (let y = 1; y < ROWS; y++) {
-    ctx.moveTo(0, y)
-    ctx.lineTo(COLS, y)
-  }
-  ctx.lineWidth = 0.04
-  ctx.strokeStyle = '#cbdbc7'
-  ctx.stroke()
-  ctx.lineWidth = 0.13
-  ctx.strokeStyle = '#53775e'
-  ctx.strokeRect(0.065, 0.065, COLS - 0.13, ROWS - 0.13)
+  ctx.strokeStyle = '#519779'
+  ctx.lineWidth = 0.16
+  ctx.strokeRect(0.08, 0.08, COLS - 0.16, ROWS - 0.16)
+  ctx.setLineDash([0.52, 0.48])
+  ctx.strokeStyle = '#fff7b7'
+  ctx.lineWidth = 0.085
+  ctx.strokeRect(0.08, 0.08, COLS - 0.16, ROWS - 0.16)
+  return layer
 }
 
-function fruit(ctx, x, y) {
-  disc(ctx, x, y + 0.1, 0.37, '#f44e47', '#852f28')
-  disc(ctx, x - 0.12, y, 0.09, '#fff6cc')
-  ctx.fillStyle = '#348352'
+function fruit(ctx, x, y, purple, time) {
+  const bounce = Math.sin(time * 0.0045 + x) * 0.04
+  disc(ctx, x, y + 0.12, 0.43, '#3d784648')
+  y += bounce
+  const shade = purple ? '#883679' : '#a83f34'
+  const color = purple ? '#e96abc' : '#ff6355'
+  disc(ctx, x, y + 0.04, 0.395, color, shade)
+  disc(ctx, x, y - 0.035, 0.327, purple ? '#fa7ed7' : '#ff8160')
+  disc(ctx, x - 0.13, y - 0.087, 0.114, '#fff7c7')
+  disc(ctx, x + 0.165, y + 0.15, 0.046, '#fff7c7')
+  ctx.fillStyle = '#38804c'
   ctx.beginPath()
   ctx.ellipse(x + 0.12, y - 0.33, 0.21, 0.105, -0.56, 0, Math.PI * 2)
+  ctx.fill()
+  ctx.fillStyle = '#246447'
+  ctx.beginPath()
+  ctx.ellipse(x - 0.1, y - 0.35, 0.14, 0.075, 0.5, 0, Math.PI * 2)
   ctx.fill()
 }
 
@@ -64,13 +99,30 @@ function drawSnake(ctx, role, snake, motion, progress, growth, opening) {
   if (progress < 1 && motion.previous) {
     ctx.lineTo(mix(motion.previous[0], tail[0], progress), mix(motion.previous[1], tail[1], progress))
   }
-  ctx.lineWidth = 0.86
+  ctx.save()
+  ctx.translate(0, 0.13)
+  ctx.strokeStyle = '#39513238'
+  ctx.lineWidth = 0.93
+  ctx.stroke()
+  ctx.restore()
+  ctx.lineWidth = 0.78
   ctx.strokeStyle = EDGE[role]
   ctx.stroke()
   ctx.lineWidth = 0.67
   ctx.strokeStyle = COLORS[role]
   ctx.stroke()
-  for (let i = 1; i < cells.length; i++) disc(ctx, cells[i][0], cells[i][1] - 0.08, 0.11, '#fff8d6')
+  // 奶糖节沿蛇身依次跟随。转向时每一节只在相邻两格间移动。
+  for (let i = cells.length - 1; i > 0; i--) {
+    const [tx, ty] = cells[i]
+    const from = cells[i + 1] || motion.previous || cells[i]
+    const cx = mix(from[0], tx, progress)
+    const cy = mix(from[1], ty, progress)
+    const tint = role === 'host' ? '#a5e4fe' : '#ffd173'
+    const radius = i === cells.length - 1 ? 0.34 : 0.41
+    disc(ctx, cx, cy, radius, i % 2 ? tint : COLORS[role], EDGE[role])
+    disc(ctx, cx - 0.11, cy - 0.15, 0.098, '#fffde2')
+    disc(ctx, cx + 0.064, cy - 0.19, 0.046, '#fffde2')
+  }
 
   // 吃到时果屑向蛇头聚拢，隆起沿着身体向后传。
   if (growth < 1) {
@@ -85,13 +137,29 @@ function drawSnake(ctx, role, snake, motion, progress, growth, opening) {
     }
   }
 
-  disc(ctx, hx, hy, growth < 0.4 ? 0.56 : 0.47, COLORS[role], EDGE[role])
+  disc(ctx, hx, hy, growth < 0.4 ? 0.62 : 0.51, COLORS[role], EDGE[role])
+  if (alive && growth < 0.55) {
+    disc(ctx, hx + dx * 0.42, hy + dy * 0.42, 0.15, '#892c38', '#822534')
+    disc(ctx, hx + dx * 0.48, hy + dy * 0.48, 0.075, '#ffb3a3')
+  }
+  for (const side of [-1, 1]) {
+    disc(ctx, hx - dx * 0.125 - dy * side * 0.3, hy - dy * 0.125 + dx * side * 0.3,
+      0.078, role === 'host' ? '#ffaec4' : '#e76452')
+  }
   for (const side of [-1, 1]) {
     const ex = hx + dx * 0.12 - dy * side * 0.19
     const ey = hy + dy * 0.12 + dx * side * 0.19
     disc(ctx, ex, ey, 0.18, '#ffffff')
-    if (alive) disc(ctx, ex + dx * 0.05, ey + dy * 0.05, 0.092, INK)
-    else {
+    if (alive && growth < 0.42) {
+      ctx.strokeStyle = INK
+      ctx.lineWidth = 0.062
+      ctx.beginPath()
+      ctx.arc(ex, ey + 0.03, 0.092, Math.PI, Math.PI * 2)
+      ctx.stroke()
+    } else if (alive) {
+      disc(ctx, ex + dx * 0.044, ey + dy * 0.044, 0.114, INK)
+      disc(ctx, ex + dx * 0.044 - 0.03, ey + dy * 0.044 - 0.043, 0.035, '#ffffff')
+    } else {
       ctx.strokeStyle = INK
       ctx.lineWidth = 0.065
       ctx.beginPath()
@@ -125,6 +193,7 @@ export function createSnakeView(canvas, fx) {
   let tick = -1
   let started = 0
   let crashed = false
+  let background = null
 
   function draw(sim, time = performance.now()) {
     const {w, h, ctx} = fitCanvas(canvas)
@@ -149,10 +218,13 @@ export function createSnakeView(canvas, fx) {
     ctx.save()
     ctx.translate(ox, oy)
     ctx.scale(cell, cell)
-    board(ctx)
+    if (!background || background.width !== canvas.width || background.height !== canvas.height) {
+      background = garden(canvas.width, canvas.height)
+    }
+    ctx.drawImage(background, 0, 0, COLS, ROWS)
     ctx.translate(0.5, 0.5)
-    for (const [x, y] of sim.foods) fruit(ctx, x, y)
     const still = fx?.reduced || sim.over
+    sim.foods.forEach(([x, y], i) => fruit(ctx, x, y, i % 2, still ? 0 : time))
     const progress = still ? 1 : Math.min(1, (time - started) / sim.tickMs)
     for (const role of ROLES) {
       const track = motion[role]
