@@ -8,7 +8,10 @@ import {
   scorerOf,
   setPaddle,
   clampPaddle,
-  snapshotOf
+  snapshotOf,
+  matchRules,
+  matchResult,
+  QUICK_MS
 } from '../js/games/airhockey/logic.js'
 
 test('首次等待后自动发球，双方无需主动到中线抢球', () => {
@@ -66,11 +69,13 @@ test('进球判定：进上方球门算房主得分，进下方算客人得分',
   assert.equal(top.score.host, 1)
   assert.equal(top.score.guest, 0)
   assert.ok(top.pause > 0, '进球后应暂停并重置球')
+  assert.ok(top.landing.y < TABLE.puckR, '重置后仍保留明信片落点')
 
   const bottom = runningSim()
   bottom.puck = {x: TABLE.w / 2, y: TABLE.h - TABLE.puckR - 0.2, vx: 0, vy: 80}
   assert.ok(step(bottom).includes('goal:guest'))
   assert.equal(bottom.score.guest, 1)
+  assert.ok(bottom.landing.y > TABLE.h - TABLE.puckR)
 })
 
 test('球门外的上下边不会算进球', () => {
@@ -124,4 +129,26 @@ test('暂停期间球不动', () => {
 
 test('先得 7 分获胜的常量', () => {
   assert.equal(WIN_SCORE, 7)
+})
+
+test('新版快赛从正式开局起算 90 秒，先到三分立即结束，超时比较比分', () => {
+  const rule = matchRules({startedAt: 3600, features: 3, variant: 1})
+  assert.equal(rule.target, 3)
+  assert.equal(QUICK_MS, 90000)
+  assert.equal(rule.deadline, 93600)
+  assert.equal(matchResult(rule, {host: 3, guest: 2}, 4500), 'host')
+  assert.equal(matchResult(rule, {host: 2, guest: 3}, 5700), 'guest')
+  assert.equal(matchResult(rule, {host: 2, guest: 1}, 93599), null)
+  assert.equal(matchResult(rule, {host: 2, guest: 1}, 93600), 'host')
+  assert.equal(matchResult(rule, {host: 1, guest: 2}, 93601), 'guest')
+  assert.equal(matchResult(rule, {host: 2, guest: 2}, 93600), 'draw')
+})
+
+test('经典、旧版或无效的冰球场次均保留不限时七分制', () => {
+  for (const room of [null, {features: 3, variant: 0}, {variant: 1}, {features: 3, variant: 2}]) {
+    const rule = matchRules(room)
+    assert.deepEqual(rule, {target: 7, deadline: 0})
+    assert.equal(matchResult(rule, {host: 4, guest: 6}, 999999), null)
+    assert.equal(matchResult(rule, {host: 4, guest: 7}, 999999), 'guest')
+  }
 })

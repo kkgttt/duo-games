@@ -164,13 +164,22 @@ function landscape(ctx, width, height, variant, horizon, scale, palette) {
   ctx.restore()
 }
 
-function drawTarget(ctx, x, y, scale, palette) {
+export function drawTarget(ctx, x, y, scale, palette = palettes[0]) {
   const outer = RADII[2] * scale
+  ctx.save()
+  ctx.translate(x,y+outer*0.14)
+  ctx.scale(1.06,1)
+  disc(ctx, 0, 0, outer, '#67422854')
+  ctx.restore()
   disc(ctx, x, y + 4, outer + 1, '#79533466')
   disc(ctx, x, y + 2, outer + 1, '#665239')
   const colors = ['#d35b35', '#f6c664', palette.rim]
   for (let i = 2; i >= 0; i--) {
-    disc(ctx, x, y, RADII[i] * scale, colors[i])
+    const paint = ctx.createLinearGradient(x-outer, y-outer, x+outer, y+outer)
+    paint.addColorStop(0, '#fff1c5')
+    paint.addColorStop(.43, colors[i])
+    paint.addColorStop(1, ['#b1392a','#c7762c','#185a54'][i])
+    disc(ctx, x, y, RADII[i] * scale, paint)
     ctx.strokeStyle = '#443e30'
     ctx.lineWidth = i === 2 ? 2 : 1
     ctx.stroke()
@@ -202,6 +211,7 @@ export function drawCourse(ctx, layout, variant, target) {
   const palette = palettes[variant]
   const horizon = Math.max(h * 0.18, oy - scale * 1.06)
   landscape(ctx, w, h, variant, horizon, scale, palette)
+  waterfront(ctx, w, h, variant, horizon, scale)
   ctx.save()
   ctx.strokeStyle = palette.ink
   ctx.globalAlpha = 0.32
@@ -219,4 +229,175 @@ export function drawCourse(ctx, layout, variant, target) {
   for (const sign of [-1, 1]) {
     disc(ctx, ox + sign * scale * 0.27, oy + scale * 0.072 + 1, 3, palette.ink)
   }
+}
+
+function fair(c) {
+  c.save()
+  c.strokeStyle = '#7b5038'
+  c.lineWidth = 2
+  c.beginPath()
+  c.moveTo(-9,27)
+  c.lineTo(0,0)
+  c.lineTo(9,27)
+  c.stroke()
+  c.beginPath()
+  c.arc(0,0,21,0,2*Math.PI)
+  c.strokeStyle = '#965040'
+  c.stroke()
+  for(let i=0;i<10;i++) {
+    const a=i*Math.PI/5
+    const x=21*Math.cos(a)
+    const y=21*Math.sin(a)
+    c.beginPath()
+    c.moveTo(0,0)
+    c.lineTo(x,y)
+    c.lineWidth=.72
+    c.strokeStyle='#9e704b'
+    c.stroke()
+    disc(c,x,y+1.6,3.3,['#bb483a','#ffd884','#277580'][i%3])
+    c.fillStyle='#fff4d1'
+    c.fillRect(x-2,y,4,1.5)
+  }
+  disc(c,0,0,3.5,'#f8b54d')
+  c.restore()
+}
+
+function pavilion(c) {
+  c.save()
+  c.fillStyle = '#c75535'
+  c.fillRect(-19,-18,4,19)
+  c.fillRect(15,-18,4,19)
+  c.fillRect(-20,-5,38,2)
+  c.fillStyle='#7b5539'
+  c.fillRect(-24,-2,48,5)
+  polygon(c,[[-29,-22],[-19,-21],[0,-40],[19,-21],[29,-22],[23,-16],[-23,-16]],'#264f49')
+  polygon(c,[[0,-40],[19,-21],[29,-22],[23,-16],[9,-16]],'#143a3a')
+  disc(c,0,-40,2,'#bb633c')
+  for(const x of [-23,23]){
+    c.fillStyle='#d7a245'
+    c.fillRect(x-.7,-18,1.4,12)
+    disc(c,x,-12,3.4,'#cb563a')
+    disc(c,x-1,-13,1.1,'#ffd58d')
+  }
+  c.restore()
+}
+
+function canyon(c) {
+  polygon(c,[[-29,0],[-21,-7],[-17,-14],[-13,-16],[-11,-39],[-9,-44],[3,-44],[6,-31],[12,-30],[17,-9],[29,0]],'#b16447')
+  polygon(c,[[-29,0],[-17,-14],[-13,-16],[-11,-39],[-9,-44],[-4,-44],[-7,-14],[2,0]],'#dc8654')
+  polygon(c,[[-12,-24],[13,-24],[14,-20],[-12,-20]],'#eda66b')
+  polygon(c,[[-14,-12],[17,-12],[18,-9],[-17,-9]],'#763e37')
+}
+
+function marketFlags(c, left, right, y, scale) {
+  c.strokeStyle='#624534'
+  c.lineWidth=1.2*scale
+  c.beginPath()
+  c.moveTo(left,y)
+  c.quadraticCurveTo((left+right)/2,y+22*scale,right,y)
+  c.stroke()
+  for(let i=0;i<7;i++) {
+    const t=(i+1)/8
+    const x=left+(right-left)*t
+    const h=y+t*(1-t)*44*scale
+    polygon(c,[[x-4*scale,h],[x+4*scale,h],[x+scale,h+9*scale]],['#ad4533','#f7c05c','#fef3ce','#286a66'][i%4])
+  }
+}
+
+function waterfront(c,w,h,variant,top,scale) {
+  const s=Math.min(scale/215,top/86)
+  c.save()
+  if (variant === 0) {
+    c.save()
+    c.translate(w*.29,top*.4)
+    c.scale(s,s)
+    fair(c)
+    c.restore()
+    marketFlags(c,0,w*.24,2,s)
+    marketFlags(c,w*.76,w,2,s)
+    c.save()
+    c.translate(w*.82,top*.72)
+    c.scale(s,s)
+    polygon(c,[[-10,0],[-6,-43],[6,-43],[10,0]],'#fff7d4')
+    polygon(c,[[-8,-15],[-7,-25],[7,-25],[8,-15]],'#bc4e30')
+    c.fillStyle='#2b5354'
+    c.fillRect(-8,-46,16,5)
+    c.fillRect(-6,-55,12,10)
+    c.fillStyle='#ffdb75'
+    c.fillRect(-4,-54,8,8)
+    polygon(c,[[-9,-56],[0,-64],[9,-56]],'#b4452c')
+    c.restore()
+  } else if (variant === 1) {
+    c.save()
+    c.translate(.35*w,top*.89)
+    c.scale(s,s)
+    pavilion(c)
+    c.restore()
+    c.fillStyle='#4c867d'
+    c.fillRect(0,top*.92,w,top*.08)
+  } else {
+    for (const [x,k] of [[.26,.93],[.4,.56]]) {
+      c.save()
+      c.translate(x*w,top*.86)
+      c.scale(s*k,s*k)
+      canyon(c)
+      c.restore()
+    }
+    marketFlags(c,w*.76,w,2,s)
+  }
+  // 空气透视、檐影和场边绳索只重绘一次，不参与投环轨迹计算。
+  const shade=c.createLinearGradient(0,top,0,h)
+  shade.addColorStop(0,'#fff3c285')
+  shade.addColorStop(.52,'#fff9e300')
+  shade.addColorStop(1,'#92563833')
+  c.fillStyle=shade
+  c.fillRect(0,top,w,h-top)
+  const faded=c.createLinearGradient(0,0,w,0)
+  faded.addColorStop(0,'#74352767')
+  faded.addColorStop(.1,'#fff5e000')
+  faded.addColorStop(.9,'#fff5e000')
+  faded.addColorStop(1,'#74352767')
+  c.fillStyle=faded
+  c.fillRect(0,top,w,h-top)
+  for(const sign of [1,-1]) {
+    c.save()
+    c.translate(sign===1?0:w,0)
+    c.scale(sign,1)
+    const edge=Math.min(12,w*.037)
+    if(variant===0) {
+      for(let i=0;i<6;i++) {
+        const y=top+(h-top)*i/5
+        if(i!==5) {
+          c.beginPath()
+          c.moveTo(edge,y)
+          c.quadraticCurveTo(edge*.5,y+(h-top)*.09,edge,y+(h-top)*.2)
+          c.lineWidth=4
+          c.strokeStyle='#755139'
+          c.stroke()
+          c.lineWidth=1.7
+          c.strokeStyle='#ffe3a2'
+          c.stroke()
+        }
+        disc(c,edge,y,6,'#795539')
+        disc(c,edge,y-1.4,4.4,'#fdbb76')
+        disc(c,edge,y-1.4,2.3,'#996a42')
+      }
+    } else {
+      for(let i=0;i<34;i++) {
+        const y=top+(h-top)*i/34
+        if (variant===1) {
+          c.save()
+          c.translate(edge*(.8+Math.sin(i*5)),y)
+          c.rotate(Math.sin(i*6.5))
+          polygon(c,[[0,0],[6,-3],[17,1],[7,2]],i%3?'#569271aa':'#f7dc8d')
+          c.restore()
+        } else {
+          polygon(c,[[0,y-6],[edge,y],[0,y+6]],i%3?'#b85638':'#175963')
+          disc(c,edge*1.45,y,1.4,'#fff1c0')
+        }
+      }
+    }
+    c.restore()
+  }
+  c.restore()
 }

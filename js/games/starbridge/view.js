@@ -1,6 +1,7 @@
 import {el} from '../../core/ui.js'
 import {fitBox, fitCanvas} from '../../core/gamekit.js'
 import {LEVELS, maskAt, litCells} from './logic.js'
+import {paintIslands} from './islands.js'
 
 const compass = {1: 'north', 2: 'east', 4: 'south', 8: 'west'}
 
@@ -40,13 +41,15 @@ function lightBeacon(brush, origin, radius, progress) {
   brush.restore()
 }
 
-export function createBridgeView(container, ctx, onTurn) {
+export function createBridgeView(container, ctx, onTurn, hints = false) {
   const title = el('strong', null)
   const steps = el('strong', {class: 'bridge-steps', 'aria-live': 'polite'})
-  const mine = ctx.role === 'host' ? '☀ 太阳' : '☾ 月亮'
-  const bar = el('div', {class: 'bridge-info'}, title, el('span', null, mine + '桥手'), steps)
+  const mine = ctx.role === 'host' ? '太阳' : '月亮'
+  const bar = el('div', {class: 'bridge-info'}, title, el('span', {class: 'bridge-player '+ctx.role}, mine + '桥手'), steps)
   const board = el('div', {class: 'bridge-board', role: 'group', 'aria-label': '星桥海图'})
-  const stage = el('div', {class: 'stage bridge-stage'}, board)
+  const sky = el('canvas', {class: 'island-sky', 'aria-hidden': 'true'})
+  const meteor = el('span', {class: 'shooting-star', 'aria-hidden': 'true'})
+  const stage = el('div', {class: 'stage bridge-stage'}, sky, meteor, board)
   const hint = el('div', {class: 'table-note'}, '点自己的桥片旋转，让航线从入口连到灯塔。')
   const tiles = Array.from({length: 25}, (_, i) => buildCell(i, onTurn))
   const flow = el('canvas', {class: 'bridge-flow', 'aria-hidden': 'true'})
@@ -58,6 +61,15 @@ export function createBridgeView(container, ctx, onTurn) {
   let pulse
   let lit = new Set()
   let currentMap
+  let messageUntil = 0
+  let marked
+  let prompt = ''
+  function backdrop() {
+    if (!currentMap || !centers) return
+    const {ctx: brush, w, h} = fitCanvas(sky)
+    const area = {x:board.offsetLeft, y:board.offsetTop, w:board.offsetWidth}
+    paintIslands(brush, w, h, LEVELS.indexOf(currentMap), area, centers)
+  }
   const stopSizing = fitBox(board, {
     onResize() {
       board.style.height = board.style.width
@@ -66,6 +78,7 @@ export function createBridgeView(container, ctx, onTurn) {
         x: button.offsetLeft + button.offsetWidth / 2,
         y: button.offsetTop + button.offsetHeight / 2
       }))
+      backdrop()
     }
   })
 
@@ -76,23 +89,24 @@ export function createBridgeView(container, ctx, onTurn) {
     lit.clear()
     stage.dataset.chapter = map.chapter
     title.textContent = map.name.startsWith(map.chapter) ? map.name : map.chapter + ' · ' + map.name
-    hint.textContent = map.chapter === '浅湾'
-      ? '点自己的桥片旋转，让航线从入口连到灯塔。'
-      : '留意三岔口，连到灯塔就能过关。'
+    prompt = hints ? '点自己的桥片旋转，轻敲伙伴的桥片提示对方。' : '点自己的桥片旋转，让航线从入口连到灯塔。'
+    hint.textContent = prompt
+    backdrop()
     tiles.forEach(({button, track, marker, port, arms}, i) => {
       const cell = map.cells[i]
       button.className = 'bridge-cell ' + (cell ? cell.role : 'sea')
-      button.disabled = cell?.role !== ctx.role
+      button.disabled = !cell || (!hints && cell.role !== ctx.role)
       track.hidden = !cell
       if (!cell) {
         port.textContent = ''
         delete button.dataset.port
         delete button.dataset.edge
         button.setAttribute('aria-label', '海面')
-        marker.textContent = i % 4 === 1 ? '✦' : ''
+        marker.textContent = ''
         return
       }
-      marker.textContent = cell.role === 'host' ? '☀' : '☾'
+      button.classList.toggle('is-partner', cell.role !== ctx.role)
+      marker.setAttribute('aria-hidden', 'true')
       const direction = i === map.start ? map.entry : i === map.end ? map.exit : 0
       button.dataset.port = i === map.start ? 'entry' : i === map.end ? 'lighthouse' : ''
       button.dataset.edge = compass[direction] || ''
@@ -123,17 +137,21 @@ export function createBridgeView(container, ctx, onTurn) {
     board.classList.toggle('is-still', Boolean(ctx.fx.reduced))
     steps.textContent = '余 ' + state.left + ' 步'
     steps.classList.toggle('is-low', state.left <= 3 && !won)
+    if (state.result) {
+      marked?.classList.remove('is-nudged')
+      messageUntil = 0
+    }
     if (won) hint.textContent = '航线接通，灯塔亮了！'
     if (state.result === 'team-loss') hint.textContent = '步数用完了，再试一次吧。'
     tiles.forEach(({button, track, port}, i) => {
       const cell = map.cells[i]
       if (!cell) return
-      button.disabled = cell.role !== ctx.role || Boolean(state.result)
+      button.disabled = (!hints && cell.role !== ctx.role) || Boolean(state.result)
       const label = cell.role === 'host' ? '太阳' : '月亮'
       const mask = maskAt(state, i)
       const directions = ['上', '右', '下', '左'].filter((_, d) => mask & (1 << d)).join('、')
       button.setAttribute('aria-label',
-        port.textContent + label + '桥片，第' + (Math.floor(i / 5) + 1) + '行第' + ((i % 5) + 1) + '列，连接' + directions)
+        (hints && cell.role !== ctx.role ? '提示队友，' : '') + port.textContent + label + '桥片，第' + (Math.floor(i / 5) + 1) + '行第' + ((i % 5) + 1) + '列，连接' + directions)
       const delay = animate && nextLit.has(i) && !lit.has(i) ? 95 + (route[i].depth - depth) * gap : 0
       button.style.setProperty('--light-delay', delay + 'ms')
       button.classList.toggle('is-lit', nextLit.has(i))
@@ -144,6 +162,11 @@ export function createBridgeView(container, ctx, onTurn) {
 
   // 岔路并行传播。起点和终点始终取自布局后的格心，旋转屏幕后立即生效。
   function update() {
+    if (messageUntil && performance.now() >= messageUntil) {
+      marked?.classList.remove('is-nudged')
+      hint.textContent = prompt
+      messageUntil = 0
+    }
     if (!pulse || !layout) return
     const {ctx: brush, w, h} = layout
     brush.clearRect(0, 0, w, h)
@@ -187,5 +210,20 @@ export function createBridgeView(container, ctx, onTurn) {
     }
   }
 
-  return {stage, display, update, destroy: stopSizing}
+  return {
+    stage, display, update, destroy: stopSizing,
+    nudge(i, sent) {
+      marked?.classList.remove('is-nudged')
+      marked = tiles[i].button
+      marked.classList.add('is-nudged')
+      hint.textContent = sent ? '已轻敲伙伴的桥片，没有消耗步数。' : '伙伴轻敲了这块桥片，试试转动它吧。'
+      ctx.audio.play('glass')
+      ctx.haptics.buzz(10)
+      messageUntil = performance.now() + 1900
+    },
+    cooldown() {
+      hint.textContent = '两秒可以轻敲一次，等一等伙伴吧。'
+      messageUntil = performance.now() + 800
+    }
+  }
 }

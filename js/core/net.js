@@ -66,6 +66,8 @@ export const ACTION_NAMES = [
   'buzz', // 反应力抢答：拍一下
   'reversi', // 黑白棋：客人落子
   'dots', // 点格棋：客人连一条边
+  'bridgehint', // 伙伴轻敲提示
+  'tablepick', // 重赛或换游戏意向
   'rematch', // 再来一局请求/答复
   'swapfirst', // 交换先后手：请求/答复
   'emote', // 小表情

@@ -6,7 +6,6 @@ import {store, AVATARS} from './core/storage.js'
 import {Session} from './core/room.js'
 import {STRATEGY_LABEL, LOOPBACK_PREVIEW} from './core/net.js'
 import {
-  prefetchTurnConfig,
   getTurnStatus,
   getTurnExpiry,
   refreshTurnConfig,
@@ -14,10 +13,12 @@ import {
 } from './core/turn.js'
 import {runNetworkCheck, describeNetworkCheck} from './core/netcheck.js'
 import {createChat} from './core/chat.js'
-import {BOT_LEVELS} from './core/bot.js'
-import {GAMES, GAME_LIST, isGameId, playableInMode} from './games/registry.js'
+import {tableView, awardView} from './core/table.js'
+import {trial} from './core/trial.js'
+import {createPostcard} from './core/postcard.js'
+import {portrait, animalName} from './core/portraits.js'
+import {GAMES, isGameId, playableInMode} from './games/registry.js'
 import {LEVELS as BRIDGE_LEVELS} from './games/starbridge/logic.js'
-import {COURSES} from './games/rings/logic.js'
 import {createCatalog} from './core/catalog.js'
 import {el, clear, toast, modal, confirmDialog, copyText, icon} from './core/ui.js'
 import {audio} from './core/audio.js'
@@ -47,7 +48,7 @@ const lobbySelection = {mode: 'duo', category: '全部'}
 /** 对局内的聊天面板（常驻短语 + 小表情） */
 function mountChat() {
   destroyChat()
-  if (!session) return
+  if (!session || session.bot) return
   chat = createChat({
     send: (name, data) => session.net.send(name, data),
     players: () => session.players(),
@@ -170,6 +171,7 @@ function netcheckPanel() {
 function setView(key, build, {force = false} = {}) {
   if (!force && viewKey === key) return
   if (viewKey !== key) {
+    if (key !== 'result') souvenir = null
     fx.clear()
     clearTimeout(resultTimer)
     resultTimer = 0
@@ -227,72 +229,53 @@ function render() {
 
 /* ---------------- 还没拿到房间状态：说清楚卡在哪，并给重试 ---------------- */
 
+let expectedGame = null
+function waitingCard() {
+  const game = GAMES[expectedGame]
+  const heading = el('h1',{class:'page__title'}, game?.name || '朋友的游戏桌')
+  const status = el('div', {class:'join-progress', role:'status'},'正在寻找房主…')
+  const profile = el('button',{class:'btn waiting-face',onclick:editPlayer},portrait(store.get('avatar')),store.get('name') || '设置昵称和头像')
+  const retry = el('button',{class:'btn btn--primary', hidden:true, onclick:retryJoin},'重试')
+  const details = el('details',{class:'club-diagnostics'},el('summary',null,'连接诊断'),
+    el('div',{class:'route-text'}),turnStatusLine(),netcheckPanel())
+  return el('div',{class:'page wait-page'},
+    el('div',{class:'wait-illustration'},el('img',{src:'./art/'+(game?.id || 'cottage')+'.webp',alt:''})),
+    heading, status, game && el('div',{class:'trial-box'},
+      el('strong',null,'先试一手'), el('p',null,game.demo), trial(game.id)),
+    profile, retry, el('button',{class:'btn btn--ghost',onclick:()=>session ? hardLeave() : location.replace(location.pathname)},'回大厅'), details)
+}
+
+async function editPlayer() {
+  if (!(await profileDialog(false))) return
+  if (session) await session.net.profile.set(p => ({...p,name:store.get('name'),avatar:store.get('avatar')}))
+  const card = viewEl.querySelector('.waiting-face')
+  if (card) clear(card).append(portrait(store.get('avatar')), store.get('name'))
+  scheduleRender()
+}
+
 function renderWaiting() {
   const elapsed = session.elapsed
   const hasPeer = Boolean(session.otherId)
-  let title = '正在加入房间…'
-  let detail = ''
-  let showRetry = false
-
-  if (session.hostLeft && !hasPeer) {
-    title = '房主暂时离线'
-    detail = '可以留在这里等房主回房，也可以用原邀请重新连接。'
-    showRetry = true
-  } else if (hasPeer) {
-    title = '已连上房主，正在同步房间信息…'
+  let title = '正在寻找房主…'
+  if (session.hostLeft && !hasPeer) title = '房主暂时离线，正在等朋友回来…'
+  else if (hasPeer) {
+    title = '已连上朋友，正在摆好游戏桌…'
     if (elapsed > 4000 && !session.resyncAsked) {
       session.resyncAsked = true
       session.net.send('resync', {})
     }
-    if (elapsed > 12000) {
-      detail = '房主没有把房间信息发过来。可以让房主刷新一下页面，或者点下面的按钮重试。'
-      showRetry = true
-    }
-  } else if (session.net.isNegotiating) {
-    title = '找到房主，正在建立连接…'
-    detail = '正在确认直连或中继线路，请保持页面打开。'
-    showRetry = elapsed > 24000
-  } else if (elapsed > 20000) {
-    title = '仍在寻找房主…'
-    detail =
-      '正在自动切换连接线路。请确认房主还在房间里，或用原邀请重试。'
-    showRetry = true
-  } else if (elapsed > 6000) {
-    title = '还在找房主…'
-    detail = '房主页面开着的话，稍等几秒就能连上。'
-  }
-
-  const signature = JSON.stringify([session.id, title, detail, showRetry, netcheck, getTurnStatus().ready])
-  const routeText = '当前线路 · ' + (STRATEGY_LABEL[session.net.strategy] || session.net.strategy)
-  if (viewKey === 'waiting' && renderWaiting.key === signature) {
-    const route = viewEl.querySelector('.route-text')
-    if (route.textContent !== routeText) route.textContent = routeText
-  } else {
-    renderWaiting.key = signature
-    setView(
-      'waiting',
-    () =>
-      el(
-        'div',
-        {class: 'page'},
-        el(
-          'div',
-          {class: 'card stack'},
-          el('div', {class: 'empty'}, showRetry ? null : el('div', {class: 'spinner'}), el('div', null, title)),
-          detail ? el('div', {class: 'hint'}, detail) : null,
-          el(
-            'div',
-            {class: 'tiny muted route-text'}, routeText
-          ),
-          turnStatusLine(),
-          showRetry ? el('button', {class: 'btn btn--primary btn--block', onclick: () => retryJoin()}, '重试') : null,
-          showRetry ? el('button', {class: 'btn btn--ghost btn--block', onclick: () => hardLeave()}, '回大厅') : null,
-          netcheckPanel()
-        )
-      ),
-    {force: true}
-  )
-
+  } else if (session.net.isNegotiating) title = '找到房主，正在建立连接…'
+  else if (elapsed > 20000) title = '仍在寻找房主，请确认对方还在房间。'
+  else if (elapsed > 6000) title = '正在尝试其他线路，试玩不会影响连接。'
+  setView('waiting', waitingCard)
+  const status = viewEl.querySelector('.join-progress')
+  status.textContent = title
+  const retry = viewEl.querySelector('.btn--primary')
+  if (retry) retry.hidden = !(elapsed > 15000 || session.hostLeft)
+  viewEl.querySelector('.route-text').textContent = '当前线路 · ' + (STRATEGY_LABEL[session.net.strategy] || session.net.strategy)
+  if (renderWaiting.diagnostic !== netcheck) {
+    renderWaiting.diagnostic = netcheck
+    viewEl.querySelector('.club-diagnostics').lastChild.replaceWith(netcheckPanel())
   }
   // 15 秒还没找到房主：自动重连一次（每个房间只自动重试一次，避免无限重连）
   const roomId = session.net.roomId
@@ -520,7 +503,7 @@ function renderLobby() {
   connEl.hidden = true
   if (viewKey === 'lobby') {
     const profile = viewEl.querySelector('.profile-button')
-    profile.firstChild.textContent = store.get('avatar')
+    clear(profile.firstChild).append(portrait(store.get('avatar')))
     profile.lastChild.textContent = store.get('name') || '个人资料'
     const details = viewEl.querySelector('.club-diagnostics')
     details.lastChild.replaceWith(netcheckPanel())
@@ -537,18 +520,19 @@ async function profileDialog(firstVisit) {
     placeholder: '输入昵称', autocomplete: 'nickname', 'aria-label': '昵称'})
   const picker = el('div', {class: 'avatar-picker'})
   for (const face of AVATARS) {
-    picker.append(el('button', {type: 'button', 'aria-label': '头像 ' + face, 'aria-pressed': String(avatar === face), onclick: () => {
+    picker.append(el('button', {type: 'button', dataset:{face}, 'aria-label': '头像 ' + animalName(face), 'aria-pressed': String(avatar === face), onclick: () => {
       avatar = face
-      for (const b of picker.children) b.setAttribute('aria-pressed', String(b.textContent === face))
-    }}, face))
+      for (const b of picker.children) b.setAttribute('aria-pressed', String(b.dataset.face === face))
+    }}, portrait(face)))
   }
   const sound = el('input', {type: 'checkbox', checked: store.get('sound')})
   const buzz = el('input', {type: 'checkbox', checked: store.get('haptics')})
+  const surf = el('input', {type: 'checkbox', checked: store.get('surf')})
   const motion = el('select', {'aria-label': '减少动态效果'},
     el('option', {value: 'auto'}, '跟随系统'), el('option', {value: 'yes'}, '开启'), el('option', {value: 'no'}, '关闭'))
   motion.value = store.get('reduceMotion') == null ? 'auto' : store.get('reduceMotion') ? 'yes' : 'no'
   const preferences = el('div', {class: 'preferences'},
-    el('label', null, '音效', sound), el('label', null, '震动', buzz),
+    el('label', null, '音效', sound), el('label', null, '震动', buzz), el('label',null,'海浪环境音',surf),
     el('label', null, '减少动态效果', motion))
   try {
     const answer = modal({
@@ -564,6 +548,8 @@ async function profileDialog(firstVisit) {
       store.set('sound', sound.checked)
       store.set('haptics', buzz.checked)
       store.set('reduceMotion', motion.value === 'auto' ? null : motion.value === 'yes')
+      store.set('surf',surf.checked)
+      audio.syncSurf()
       fx.syncMotion()
     }
     return true
@@ -575,7 +561,7 @@ async function profileDialog(firstVisit) {
 async function startHost(gameId, {bot = false} = {}) {
   if (entering || !playableInMode(GAMES[gameId], bot ? 'solo' : 'duo')) return
   audio.unlock()
-  if (!(store.get('name') || '').trim() && !await profileDialog(true)) return
+  if (!bot && !(store.get('name') || '').trim() && !await profileDialog(true)) return
   audio.play('click')
   await enterRoom({mode: 'host', game: gameId, bot})
 }
@@ -587,6 +573,7 @@ function inviteUrl() {
   url.search = ''
   url.hash = ''
   url.searchParams.set('room', session.net.roomId)
+  if (session.state?.game) url.searchParams.set('game', session.state.game)
   const turn = encodeTurnForLink(linkTurn)
   if (turn) url.searchParams.set('turn', turn)
   return url.toString()
@@ -594,13 +581,9 @@ function inviteUrl() {
 
 function renderRoom(st) {
   const players = session.players()
-  const host = players.find((p) => p.isHost) || null
-  const guest = players.find((p) => !p.isHost && p.online) || null
-  const me = players.find((p) => p.isSelf)
-  const game = GAMES[st.game]
-  const stale = !guest && Date.now() - session.joinedAt > 20000
-  const signature = JSON.stringify([session.id, players, st.game, st.round, st.scores, session.firstMover,
-    st.variant, st.coopLevel, session.contentVersion, session.bot?.level, stale])
+  const stale = !session.otherId && Date.now() - session.joinedAt > 20000
+  const signature = JSON.stringify([session.id,players,st.game,st.round,st.scores,st.ticket,st.votes,st.variant,
+    st.first,st.coopLevel,session.contentVersion,session.features,session.bot?.level,stale])
   if (viewKey === 'room' && renderRoom.key === signature) {
     const invite = viewEl.querySelector('.invite__link')
     if (invite && invite.textContent !== inviteUrl()) invite.textContent = inviteUrl()
@@ -609,218 +592,7 @@ function renderRoom(st) {
   const previous = viewKey === 'room' ? renderRoom.players || [] : []
   renderRoom.key = signature
   renderRoom.players = players
-  // 这款游戏有先后手的话，座位上标出谁先手
-  const hasFirst = Boolean(game.hasFirstMover)
-  const first = session.firstMover
-  const orderText = (player) => {
-    if (!hasFirst || !player) return ''
-    const role = player.isHost ? 'host' : 'guest'
-    return first === role ? ' · 先手' : ' · 后手'
-  }
-
-  const seat = (player, role, emptyText) => {
-    if (!player) {
-      return el(
-        'div',
-        {class: 'seat seat--empty'},
-        el('div', {class: 'avatar avatar--lg avatar--empty'}, '…'),
-        el('div', {class: 'seat__role'}, role),
-        el('div', {class: 'seat__state'}, emptyText)
-      )
-    }
-    const last = previous.find(p => p.id === player.id && p.online)
-    const animation = (!last ? ' arriving' : '') + (player.ready && !last?.ready ? ' stamped' : '')
-    return el(
-      'div',
-      {class: `seat ${player.ready || player.isHost ? 'seat--ready' : ''}${animation}`},
-      el('div', {class: `avatar avatar--lg ${player.isHost ? '' : 'avatar--guest'}`}, player.avatar),
-      el('div', {class: 'seat__name'}, player.name + (player.isSelf ? '（你）' : '')),
-      el('div', {class: 'seat__role'}, role + orderText(player)),
-      el(
-        'div',
-        {class: 'seat__state'},
-        (player.isHost ? '已入座' : player.ready ? '已准备' : '未准备')
-      )
-    )
-  }
-
-  const link = inviteUrl()
-  const actions = []
-  if (session.isHost) {
-    actions.push(
-      el(
-        'button',
-        {
-          class: 'btn btn--primary btn--lg btn--block',
-          disabled: !session.canStart(),
-          onclick: () => session.start()
-        },
-        guest ? (guest.ready ? '开始游戏' : '等对方准备…') : '等待朋友加入…'
-      )
-    )
-    // 人机：没人时加一个占客人座位；真人进来会自动让位
-    const bot = session.bot
-    if (!bot && !session.hasRealPeer()) {
-      const supported = Boolean(GAMES[st.game].hasBot)
-      actions.push(
-        el(
-          'button',
-          {
-            class: 'btn btn--block',
-            disabled: !supported,
-            onclick: () => session.addBot({level: store.get('botLevel') || 'normal'})
-          },
-          supported ? '🤖 添加人机' : '🤖 这款游戏暂无人机'
-        )
-      )
-    }
-    if (bot) {
-      actions.push(
-        el(
-          'div',
-          {class: 'bot-bar'},
-          el('span', {class: 'tiny muted'}, '人机难度'),
-          BOT_LEVELS.map((item) =>
-            el(
-              'button',
-              {
-                class: 'chip',
-                'aria-pressed': String(item.id === bot.level),
-                onclick: () => {
-                  store.set('botLevel', item.id)
-                  session.setBotLevel(item.id)
-                }
-              },
-              item.label
-            )
-          ),
-          el('button', {class: 'btn btn--sm', onclick: () => session.removeBot()}, '移除人机')
-        )
-      )
-    }
-  } else {
-    const ready = Boolean(me?.ready)
-    actions.push(
-      el(
-        'button',
-        {
-          class: `btn btn--lg btn--block ${ready ? '' : 'btn--primary'}`,
-          onclick: () => session.setReady(!ready)
-        },
-        ready ? '取消准备' : '我准备好了'
-      )
-    )
-  }
-
-  // 交换先后手：一人提出，双方同意（只有有先后手的游戏、准备阶段才显示）
-  if (session.canSwapFirst()) {
-    actions.push(
-      el('button', {class: 'btn btn--block', onclick: () => session.requestSwapFirst()}, '⇄ 交换先后手')
-    )
-  }
-
-  const switcher = session.isHost
-    ? el(
-        'div',
-        {class: 'card card--tight stack'},
-        el('div', {class: 'card__title'}, '换一个游戏'),
-        el(
-          'div',
-          {class: 'game-switch'},
-          GAME_LIST.map((item) =>
-            el(
-              'button',
-              {
-                class: 'chip',
-                'aria-pressed': String(item.id === st.game),
-                onclick: () => item.id !== st.game && session.changeGame(item.id)
-              },
-              item.name
-            )
-          )
-        )
-      )
-    : null
-
-  const staleHint = stale
-    ? el(
-        'div',
-        {class: 'hint hint--warn'},
-        session.isHost
-          ? '还没有人进来。确认朋友打开的是上面这条完整链接；如果他一直进不来，可能是双方网络无法直连，让其中一方换一下网络（比如手机热点）再试。'
-          : '一直没有连上房主。房间可能已经失效，或者双方网络无法直连；可以让房主重新发一次链接，或换一下网络再试。'
-      )
-    : null
-
-  const inviteCard = el(
-    'div',
-    {class: 'card invite-ticket'},
-    el(
-      'div',
-      {class: 'invite'},
-      el('div', {class: 'invite__link'}, link),
-      el(
-        'button',
-        {
-          class: 'btn btn--warm btn--block',
-          onclick: async () => {
-            const ok = await copyText(inviteUrl())
-            toast(ok ? '链接已复制，去发给朋友吧' : '复制失败，请长按链接手动复制', ok ? 'good' : 'bad')
-            if (ok) audio.play('ready')
-          }
-        },
-        icon('copy'),
-        '复制邀请链接'
-      ),
-      !guest ? el('p', {class: 'tiny muted'}, '发给朋友，打开即可入座。请保持页面在前台。') : null
-    )
-  )
-  const variants = st.game === 'rings' ? COURSES.map(item => item.name)
-    : st.game === 'memory' ? ['水果', '海岸', '星空'] : null
-  const variant = session.contentVersion === 2 ? st.variant || 0 : 0
-  const chooser = variants && el('div', {class: 'variant-picker'},
-    el('span', null, st.game === 'rings' ? '场地' : '牌面'),
-    session.isHost && session.contentVersion === 2
-      ? variants.map((name, i) => el('button', {class: 'chip', 'aria-pressed': String(i === variant),
-        onclick: () => session.setVariant(i)}, name))
-      : el('strong', null, variants[variant] + (session.contentVersion < 2 ? ' · 兼容模式' : '')))
-  const seatCard = el(
-    'div',
-    {class: 'card stack table-ticket'},
-    el(
-      'div',
-      {class: 'seats'},
-      seat(host, '房主', '—'),
-      el('div', {class: 'vs'}, game.cooperative ? '＆' : 'VS'),
-      seat(guest, '客人', session.isHost ? '等待加入…' : '房主还没进来')
-    ),
-    chooser,
-    el('div', {class: 'stack'}, actions),
-    staleHint,
-    game.cooperative ? el('p', {class:'small muted'}, BRIDGE_LEVELS[(st.coopLevel || 0) % levelCount(st)].chapter + ' · 星图 ' + ((st.coopLevel || 0) % levelCount(st) + 1) + ' / ' + levelCount(st)) : el(
-      'div',
-      {class: 'score'},
-      el('div', null, el('div', {class: 'score__num'}, st.scores.host), el('div', {class: 'score__label'}, '房主胜')),
-      el('div', {class: 'score__sep'}, ':'),
-      el('div', null, el('div', {class: 'score__num'}, st.scores.guest), el('div', {class: 'score__label'}, '客人胜'))
-    )
-  )
-
-  setView(
-    'room',
-    () =>
-      el(
-        'div',
-        {class: 'page room-page'},
-        el('div', {class: 'room-cover'},
-          el('img', {src: './art/' + game.id + '.webp', alt: ''}),
-          el('div', null, el('h1', {class: 'page__title'}, game.name),
-            el('p', {class: 'page__desc'}, game.desc))),
-        ...(!guest && session.isHost ? [inviteCard, seatCard] : [seatCard, inviteCard]),
-        switcher
-      ),
-    {force: true}
-  )
+  setView('room', () => tableView(session,st,previous,inviteUrl,editPlayer,stale),{force:true})
 }
 
 /* ---------------- 对局 ---------------- */
@@ -853,10 +625,12 @@ function renderGame(st) {
 
 /* ---------------- 结算 ---------------- */
 
+let souvenir = null
 let resultTimer = 0
 function renderResult(st) {
   const key = keyOf(st)
-  if (viewKey === 'result' && renderResult.key === key) return
+  const voteKey = JSON.stringify(st.votes)
+  if (viewKey === 'result' && renderResult.key === key && renderResult.votes === voteKey) return
   if (viewKey === 'game' && !fx.reduced && !document.hidden && renderResult.held !== key) {
     if (resultTimer) return
     viewEl.classList.add('finishing')
@@ -867,102 +641,18 @@ function renderResult(st) {
     }, st.game === 'starbridge' ? 600 : st.game === 'rings' ? 260 : 440)
     return
   }
+  const initial = renderResult.key !== key || !souvenir
   renderResult.key = key
-  const count = levelCount(st)
-  const celebrate = st.winner === 'team-win' || st.winner === (session.isHost ? 'host' : 'guest')
-  if (celebrate) requestAnimationFrame(() => {
-    if (viewKey === 'result' && renderResult.key === key) fx.confetti(72, true)
-  })
-  if (GAMES[st.game]?.cooperative) {
-    const success = st.winner === 'team-win'
-    const level = st.coopLevel || 0
-    const done = success && level === count - 1
-    if (renderResult.celebrated !== keyOf(st)) {
-      renderResult.celebrated = keyOf(st)
-      audio.play(success ? 'win' : 'lose')
-    }
-    const again = done ? '从第一关再玩' : success ? '前往下一张星图' : '重试这张星图'
-    setView('result', () => el('div', {class:'page award-page'},
-      el('div', {class:'card result team-result'},
-        el('div', {class:'team-emblem', 'aria-hidden':'true'}, success ? '✷' : '☾'),
-        el('div', {class:'result__title'}, done ? (count === 9 ? '九座灯塔全部点亮！' : '三座灯塔全部点亮！') : success ? '一起点亮了灯塔！' : '星桥还差一点'),
-        el('p', {class:'result__desc'}, st.note),
-        el('p', {class:'small muted'}, BRIDGE_LEVELS[level].chapter + ' · 星图 ' + (level + 1) + ' / ' + count)),
-      el('button', {class:'btn btn--primary', onclick:() => session.isHost ? session.confirmRematch() : session.requestRematch()}, session.isHost ? again : '请房主继续'),
-      el('button', {class:'btn btn--ghost', onclick:askLeave}, '回大厅')),{force:true})
-    return
+  renderResult.votes = voteKey
+  if (initial) souvenir = createPostcard(session.gameInstance,gameContainer,st)
+  setView('result', () => awardView(session,st,souvenir,askLeave), {force:true})
+  if (!initial) return
+  const won = st.winner === 'team-win' || st.winner === (session.isHost ? 'host' : 'guest')
+  if (won) {
+    fx.confetti(72,true)
+    haptics.buzz([30,40,60])
   }
-  const myRole = session.isHost ? 'host' : 'guest'
-  const winner = st.winner
-  const iWon = winner === myRole
-  const isDraw = winner === 'draw'
-  const matchEnd = st.phase === 'matchEnd'
-  const players = session.players()
-  const host = players.find((p) => p.isHost)
-  const guest = players.find((p) => !p.isHost)
-
-  if (iWon && renderResult.celebrated !== keyOf(st)) {
-    renderResult.celebrated = keyOf(st)
-    audio.play('win')
-    haptics.buzz([30, 40, 60])
-  } else if (!iWon && !isDraw && renderResult.celebrated !== keyOf(st)) {
-    renderResult.celebrated = keyOf(st)
-    audio.play('lose')
-  }
-
-  const actions = session.isHost
-    ? [
-        el(
-          'button',
-          {class: 'btn btn--primary btn--lg btn--block', onclick: () => session.confirmRematch()},
-          matchEnd ? '再来一场' : '再来一局'
-        ),
-        el('button', {class: 'btn btn--ghost btn--block', onclick: () => askLeave()}, '回大厅')
-      ]
-    : [
-        el(
-          'button',
-          {class: 'btn btn--primary btn--lg btn--block', onclick: () => session.requestRematch()},
-          '请房主再来一局'
-        ),
-        el('button', {class: 'btn btn--ghost btn--block', onclick: () => askLeave()}, '回大厅')
-      ]
-
-  setView(
-    'result',
-    () =>
-      el(
-        'div',
-        {class: 'page award-page'},
-        el(
-          'div',
-          {class: 'card result'},
-          el('div', {class: `result__badge ${isDraw ? 'result__badge--draw' : iWon ? '' : 'result__badge--lose'}`}, isDraw ? '◆' : iWon ? '★' : '✦'),
-          el('div', {class: 'result__title'}, isDraw ? '平局' : iWon ? (matchEnd ? '你赢下了这场！' : '这一局你赢了！') : matchEnd ? '这场输了' : '这一局输了'),
-          st.note ? el('div', {class: 'result__desc'}, st.note) : null,
-          el(
-            'div',
-            {class: 'score'},
-            el(
-              'div',
-              null,
-              el('div', {class: 'score__num'}, st.scores.host),
-              el('div', {class: 'score__label'}, host?.name || '房主')
-            ),
-            el('div', {class: 'score__sep'}, ':'),
-            el(
-              'div',
-              null,
-              el('div', {class: 'score__num'}, st.scores.guest),
-              el('div', {class: 'score__label'}, guest?.name || '客人')
-            )
-          ),
-          el('p', {class: 'tiny muted'}, matchEnd ? `先赢 ${st.matchTarget} 局者胜` : `先赢 ${st.matchTarget} 局者胜 · 当前第 ${st.round} 局`)
-        ),
-        el('div', {class: 'stack'}, actions)
-      ),
-    {force: true}
-  )
+  audio.play(won ? 'win' : st.winner === 'draw' ? 'glass' : 'lose')
 }
 
 function keyOf(st) {
@@ -1027,20 +717,19 @@ function renderFatal(text) {
 async function enterRoom({mode, game, roomId, bot = false}) {
   if (entering) return
   entering = true
-  renderLoading(mode === 'host' ? '正在创建房间…' : '正在加入房间…')
+  if (mode === 'guest') setView('waiting',waitingCard)
+  else renderLoading(bot ? '正在摆好游戏桌…' : '正在创建房间…')
   clearTimeout(loadingTimer)
   loadingTimer = setTimeout(() => {
-    if (entering) renderLoading('还在连接…', {stuck: true})
+    if (entering && mode === 'host') renderLoading('还在连接…', {stuck: true})
   }, 8000)
   try {
     const next =
-      mode === 'host'
+      bot ? await Session.practice(game,store.get('botLevel') || 'normal') : mode === 'host'
         ? await Session.host({game, roomId, identity, strategy})
         : await Session.join({roomId, identity, strategy})
     session = next
-    // 单人练习：进来就带上人机
-    if (mode === 'host' && bot) next.addBot({level: store.get('botLevel') || 'normal'})
-    renderResult.celebrated = null
+    if (mode === 'guest' && next.net.profile.get()?.name !== (store.get('name') || '玩家')) await next.publishProfile()
     gameKey = ''
     linkTurn = null
     session.on((_, event) => {
@@ -1048,13 +737,14 @@ async function enterRoom({mode, game, roomId, bot = false}) {
       scheduleRender()
     })
     // 地址换成房间链接：刷新可以回到房间，朋友打开也能直接进来
-    navigate({room: next.net.roomId, identity, strategy}, {replace: true})
+    navigate(bot ? {} : {room: next.net.roomId, identity, strategy}, {replace: true})
     render()
     watchSession(next)
-    if (next.isHost && !LOOPBACK_PREVIEW) {
+    if (next.isHost && !bot && !LOOPBACK_PREVIEW) {
       // 房主：重新取一次 TURN 凭证（不受之前失败缓存影响），取到后放进邀请链接
       refreshTurnConfig()
         .then((servers) => {
+          if (session !== next) return
           linkTurn = servers
           scheduleRender()
         })
@@ -1125,6 +815,7 @@ async function boot() {
   identity = route.identity
   strategy = route.strategy
   if (route.turn) applyTurnFromLink(route.turn)
+  expectedGame = isGameId(route.game) ? route.game : null
   if (route.room) {
     // identity=none 是本地双开自测用的临时身份：即使本机建过这个房间，也一律当客人
     const mode = identity === 'none' ? 'guest' : store.isHostRoom(route.room) ? 'host' : 'guest'
@@ -1163,8 +854,6 @@ window.addEventListener('beforeunload', (event) => {
 
 document.addEventListener('pointerdown', () => audio.unlock(), {once: true})
 
-// 后台先取一次 TURN 凭证，进房间时就不会被它拖住
-if (!LOOPBACK_PREVIEW) prefetchTurnConfig()
 
 document.addEventListener('visibilitychange', () => {
   if (!session) return

@@ -63,8 +63,8 @@ export function guesserOf(state) {
 }
 
 /** 判定一次猜词。返回 {ok, correct, points, state?} */
-export function applyGuess(state, {word, guess, now}) {
-  if (state.phase !== 'drawing') return {ok: false, correct: false, points: 0}
+export function applyGuess(state, {word, guess, now, round = state.round}) {
+  if (!Number.isFinite(now) || now >= state.endsAt || round !== state.round || state.phase !== 'drawing') return {ok: false, correct: false, points: 0}
   if (!isCorrect(word, guess)) return {ok: true, correct: false, points: 0}
   const guesser = guesserOf(state)
   const points = pointsFor(state.endsAt - now, state.durationMs)
@@ -103,4 +103,13 @@ export function advance(state) {
 export function winnerOf(state) {
   if (state.points.host === state.points.guest) return 'draw'
   return state.points.host > state.points.guest ? 'host' : 'guest'
+}
+
+export function albumResult(state) {
+  const hits = Number(state.points.host > 0) + Number(state.points.guest > 0)
+  return {
+    hits,
+    winner: hits ? 'team-win' : 'team-loss',
+    note: hits === 2 ? '两幅都猜中了！' : hits ? '猜中一幅，画册完成！' : '两幅作品已收好，再挑战一次吧。'
+  }
 }

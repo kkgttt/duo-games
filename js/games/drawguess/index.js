@@ -1,4 +1,4 @@
-import {createState, startRound, applyGuess, applyTimeout, advance, winnerOf} from './logic.js'
+import {createState, startRound, applyGuess, applyTimeout, advance, winnerOf, albumResult} from './logic.js'
 import {createWordPicker} from './words.js'
 import {
   createWordLink,
@@ -7,9 +7,9 @@ import {
   needsWord,
   hostShouldSendWord
 } from './wordlink.js'
-import {createInkLayer, PALETTE, SIZES} from './view.js'
+import {createInkLayer, PALETTE, SIZES, albumPrint} from './view.js'
 import {createHud, createCountdown, createLoop} from '../../core/gamekit.js'
-import {el, toast} from '../../core/ui.js'
+import {el} from '../../core/ui.js'
 
 const nextWord = createWordPicker()
 
@@ -19,6 +19,14 @@ export function createInitial() {
 
 export function mount(container, ctx) {
   const hud = createHud(ctx)
+  const modern = ctx.room()?.features === 3
+  const sessionId = ctx.room()?.startedAt
+  const album = modern && ctx.room()?.variant === 1
+  const pages = []
+  function savePage() {
+    if (!state?.result?.word || state.phase !== 'roundEnd') return
+    pages[state.round-1] = {canvas: ink.print(), word: state.result.word, correct: state.result.correct}
+  }
   const wordBox = el('div', {class: 'word-box'})
   const canvas = el('canvas', {'aria-label': '画板'})
   const stamp = el('div', {class: 'draw-stamp', 'aria-live': 'polite'})
@@ -31,11 +39,12 @@ export function mount(container, ctx) {
   const swatches = PALETTE.map((value) =>
     el('button', {
       class: 'swatch',
-      style: {background: value},
+      style: {color: value},
       'aria-label': `颜色 ${value}`,
       'aria-pressed': String(value === color),
       onclick: () => {
         color = value
+        ctx.audio.play('wood')
         for (const node of swatches) node.setAttribute('aria-pressed', String(node === swatches[PALETTE.indexOf(value)]))
       }
     })
@@ -49,6 +58,7 @@ export function mount(container, ctx) {
         'aria-pressed': String(value === size),
         onclick: () => {
           size = value
+          ctx.audio.play('wood')
           for (const node of sizeDots) node.setAttribute('aria-pressed', String(node === sizeDots[SIZES.indexOf(value)]))
         }
       },
@@ -65,7 +75,8 @@ export function mount(container, ctx) {
         current = null
         pending = []
         ink.clear()
-        ctx.send('inkclear', {round: state.round})
+        ctx.audio.play('paper')
+        ctx.send('inkclear', {round: state.round, sessionId})
       }
     },
     '清空'
@@ -106,7 +117,7 @@ export function mount(container, ctx) {
   /* ---------- 显示 ---------- */
 
   function updateWordBox() {
-    if (!state) return wordBox.replaceChildren('准备中…')
+    if (!state || state.phase === 'idle') return wordBox.replaceChildren(state?.round ? '交换画笔…' : '准备画具…')
     const reveal = state.phase === 'roundEnd' && state.result
     wordBox.classList.toggle('is-revealed', Boolean(reveal))
     if (reveal) {
@@ -135,9 +146,13 @@ export function mount(container, ctx) {
   function updateHud() {
     hud.setPlayers()
     hud.setLabel(state ? `回合 ${Math.max(1, state.round)}/${state.totalRounds}` : '')
-    hud.setRoleScores(state?.points)
-    if (!state) return hud.setTurn('准备中', false)
-    if (state.phase === 'roundEnd') return hud.setTurn('回合结束', false)
+    if (album && state) {
+      const hits = albumResult(state).hits
+      hud.setLabel('画册 ' + Math.max(1, state.round) + '/2')
+      hud.setScore(hits, hits)
+    } else hud.setRoleScores(state?.points)
+    if (!state || state.phase === 'idle') return hud.setTurn('准备中', false)
+    if (state.phase === 'roundEnd') return hud.setTurn(album ? '共同猜中 ' + albumResult(state).hits + ' 幅' : '回合结束', false)
     hud.setTurn(amDrawer() ? '你来画' : '你来猜', true)
   }
 
@@ -162,7 +177,7 @@ export function mount(container, ctx) {
     if (!ctx.isHost || !state || !link.word || !ctx.otherId) return
     if (link.round !== state.round) return
     if (!hostShouldSendWord(state, {drawerIsGuest: state.drawer === 'guest', acked: wordAcked, requestedRound})) return
-    ctx.send('word', {word: link.word, round: link.round}, {target: ctx.otherId})
+    ctx.send('word', {word: link.word, round: link.round, sessionId}, {target: ctx.otherId})
   }
 
   async function hostStartRound() {
@@ -187,18 +202,20 @@ export function mount(container, ctx) {
     }
   }
 
-  function hostJudge(text, role) {
+  function hostJudge(text, role, round) {
     const current = ctx.state()
     if (!current || current.phase !== 'drawing' || !link.word) return
-    if (role === current.drawer) return
-    const result = applyGuess(current, {word: link.word, guess: text, now: ctx.now()})
+    if (role === current.drawer || link.round !== current.round || !ctx.live()) return
+    const now = ctx.now()
+    if (now >= current.endsAt) return hostTick()
+    const result = applyGuess(current, {word: link.word, guess: text, now, round})
     if (!result.ok) return
     if (result.correct) {
-      ctx.send('guessres', {text, correct: true, points: result.points})
+      ctx.send('guessres', {text, correct: true, points: result.points, round: current.round, sessionId})
       appendLog(text, true)
       ctx.setState(result.state)
     } else {
-      ctx.send('guessres', {text, correct: false})
+      ctx.send('guessres', {text, correct: false, round: current.round, sessionId})
       appendLog(text, false)
       ctx.audio.play('wrong')
     }
@@ -224,6 +241,11 @@ export function mount(container, ctx) {
         const next = advance(current)
         if (next.done) {
           ended = true
+          if (album) {
+            const result = albumResult(current)
+            ctx.endRound(result.winner, result.note)
+            return
+          }
           const winner = winnerOf(current)
           const note =
             winner === 'draw'
@@ -243,8 +265,8 @@ export function mount(container, ctx) {
     const text = input.value.trim()
     if (!text || !state || state.phase !== 'drawing' || !ctx.live() || amDrawer()) return
     input.value = ''
-    if (ctx.isHost) hostJudge(text, ctx.role)
-    else ctx.send('guess', {text})
+    if (ctx.isHost) hostJudge(text, ctx.role, state.round)
+    else ctx.send('guess', {text, round: state.round, sessionId})
   }
 
   /* ---------- 画板输入 ---------- */
@@ -266,7 +288,7 @@ export function mount(container, ctx) {
     // 每包首点承接上一包末点，慢网络上也不会断笔。
     const offset = current.p.length - pending.length
     if (offset > 0) pending.unshift(current.p[offset - 1])
-    ctx.send('ink', {c: current.c, s: current.s, p: pending, round: state.round})
+    ctx.send('ink', {c: current.c, s: current.s, p: pending, aspect: current.aspect, round: state.round, sessionId})
     pending = []
     lastSend = now
   }
@@ -277,6 +299,7 @@ export function mount(container, ctx) {
     drawing = true
     const point = pointOf(event)
     current = {c: color, s: size, p: [point], id: event.pointerId}
+    if (modern) current.aspect = canvas.width / Math.max(1, canvas.height)
     ink.add(current)
     pending = [point]
   }
@@ -330,12 +353,18 @@ export function mount(container, ctx) {
   updateRoles()
 
   return {
+    postcard() {
+      savePage()
+      return albumPrint(pages, album ? '双人画册 · 猜中 ' + albumResult(state).hits + ' 幅' : '双人画室 · 轮流画猜')
+    },
     onState(next, prev) {
       if (next?.t !== 'drawguess') return
+      if (state?.phase === 'roundEnd' && next.phase !== 'roundEnd') savePage()
       state = next
       const newRound = !prev || prev.round !== next.round
       if (newRound || (prev.phase !== 'drawing' && next.phase === 'drawing')) {
         ink.clear()
+        log.replaceChildren()
         stamp.classList.remove('is-visible')
         stamp.textContent = ''
         input.value = ''
@@ -351,7 +380,7 @@ export function mount(container, ctx) {
         input.blur()
         ctx.audio.play(next.result.correct ? 'correct' : 'wrong')
         if (next.result.correct) {
-          stamp.textContent = `猜中了 +${next.result.points}`
+          stamp.textContent = album ? '默契 +1' : `猜中了 +${next.result.points}`
           stamp.classList.add('is-visible')
           const rect = stamp.getBoundingClientRect()
           ctx.fx.burst(rect.left + rect.width / 2, rect.top + rect.height / 2, '#db5943', 12, 'ink')
@@ -363,7 +392,7 @@ export function mount(container, ctx) {
         const now = performance.now()
         if (now - lastReqAt > 1200) {
           lastReqAt = now
-          ctx.send('wordreq', {round: next.round})
+          ctx.send('wordreq', {round: next.round, sessionId})
         }
       }
       updateRoles()
@@ -374,9 +403,14 @@ export function mount(container, ctx) {
     },
 
     onAction(name, data, from) {
+      if (modern && data?.sessionId !== sessionId) return
+      if (modern && ['ink','inkclear','guess','guessres'].includes(name) && data?.round !== state?.round) return
       if (name === 'ink') {
         if (ctx.roleOf(from) === state?.drawer && (!data?.round || data.round === state.round) && data?.p?.length) {
-          ink.add({c: data.c, s: data.s, p: data.p})
+          if (!Array.isArray(data.p) || !data.p.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))) return
+          if (!PALETTE.includes(data.c) || !SIZES.includes(data.s)) return
+          const aspect = modern && Number.isFinite(data.aspect) && data.aspect > 0 ? data.aspect : undefined
+          ink.add({c: data.c, s: data.s, p: data.p, aspect})
         }
       } else if (name === 'inkclear') {
         if (ctx.roleOf(from) === state?.drawer && (!data?.round || data.round === state.round)) ink.clear()
@@ -385,18 +419,18 @@ export function mount(container, ctx) {
           link = linkOnWord(link, data)
           // 确认收到（只有对上当前回合才确认，避免给上一回合的词背书）
           if (amDrawer() && state.phase === 'drawing' && state.round === link.round) {
-            ctx.send('wordack', {round: link.round})
+            ctx.send('wordack', {round: link.round, sessionId})
           }
           updateWordBox()
         }
       } else if (name === 'wordack' && ctx.isHost) {
-        if (Number(data?.round) === link.round) wordAcked = true
+        if (from === ctx.otherId && Number(data?.round) === link.round) wordAcked = true
       } else if (name === 'wordreq' && ctx.isHost) {
         // 画手说没词：不管之前有没有确认过，立刻重发
         if (from === ctx.otherId) sendWordToDrawer(Number(data?.round))
       } else if (name === 'guess' && ctx.isHost) {
-        hostJudge(String(data?.text || ''), ctx.roleOf(from))
-      } else if (name === 'guessres') {
+        if (from === ctx.otherId) hostJudge(String(data?.text || '').slice(0,20), ctx.roleOf(from), data?.round)
+      } else if (name === 'guessres' && from === ctx.hostId) {
         appendLog(String(data?.text || ''), Boolean(data?.correct))
         if (!data?.correct) ctx.audio.play('wrong')
       }

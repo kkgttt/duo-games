@@ -104,6 +104,7 @@ export function step(sim, dt = STEP) {
   const inGoal = Math.abs(p.x - w / 2) < goalW / 2 - puckR * 0.4
   if (p.y < puckR) {
     if (inGoal) {
+      sim.landing = {x: p.x, y: p.y}
       sim.score.host += 1
       events.push('goal:host')
       resetPuck(sim, -1)
@@ -114,6 +115,7 @@ export function step(sim, dt = STEP) {
     events.push('wall')
   } else if (p.y > h - puckR) {
     if (inGoal) {
+      sim.landing = {x: p.x, y: p.y}
       sim.score.guest += 1
       events.push('goal:guest')
       resetPuck(sim, 1)
@@ -166,4 +168,20 @@ export function scorerOf(before, after) {
   if (host === 1 && guest === 0) return 'host'
   if (guest === 1 && host === 0) return 'guest'
   return null
+}
+
+export const QUICK_MS = 90000
+
+/** 只在双方均支持新版时启用限时快赛，旧客户端始终沿用七分制。 */
+export function matchRules(room) {
+  const quick = room?.features === 3 && room.variant === 1
+  return {target: quick ? 3 : WIN_SCORE, deadline: quick ? room.startedAt + QUICK_MS : 0}
+}
+
+export function matchResult({target, deadline}, score, now) {
+  if (score.host >= target) return 'host'
+  if (score.guest >= target) return 'guest'
+  if (!deadline || now < deadline) return null
+  if (score.host === score.guest) return 'draw'
+  return score.host > score.guest ? 'host' : 'guest'
 }

@@ -26,7 +26,13 @@ export function createReactView(container, {onTap, fx}) {
     }
   }, lamp, label, sub, boom)
   const last = el('div', {class: 'react-pad__last', role: 'status'}, '按下就计时，无需松手')
-  const box = el('div', {class: 'react-box'}, pad, last)
+  const mine = el('output', null, '---')
+  const theirs = el('output', null, '---')
+  const meter = el('div', {class: 'react-meter'},
+    el('span', null, '我', mine, 'ms'),
+    el('span', {class: 'react-bulbs', 'aria-hidden': 'true'}, el('i'), el('i'), el('i')),
+    el('span', null, '对方', theirs, 'ms'))
+  const box = el('div', {class: 'react-box'}, meter, pad, last)
   container.append(box)
 
   let lastAt = null
@@ -45,6 +51,7 @@ export function createReactView(container, {onTap, fx}) {
     const over = state.phase === 'over' || Boolean(state.winner)
     const lit = isGo(state, now)
     const bomb = lit && state.kind === 'bomb'
+    meter.dataset.signal = over ? 'over' : bomb ? 'stop' : lit ? 'go' : 'wait'
     pad.classList.toggle('is-go', lit && !bomb)
     pad.classList.toggle('is-bomb', bomb)
     pad.classList.toggle('is-over', over)
@@ -60,7 +67,13 @@ export function createReactView(container, {onTap, fx}) {
     if (!result) return
     const who = result.role === myRole ? '你' : '对方'
     last.classList.toggle('is-fault', Boolean(result.bomb || result.early))
-    if (result.timeout) {
+    const times = result.times || (result.role ? {[result.role]: result.ms} : {})
+    mine.textContent = times[myRole] ?? '---'
+    theirs.textContent = times[myRole === 'host' ? 'guest' : 'host'] ?? '---'
+    if (result.tied) {
+      last.classList.remove('is-fault')
+      last.textContent = '同时按下 · 本轮平手'
+    } else if (result.timeout) {
       last.textContent = '都没拍，下一题'
     } else if (result.bomb) {
       last.textContent = who + '拍到炸弹 −1 · ' + result.ms + ' ms'
@@ -69,7 +82,8 @@ export function createReactView(container, {onTap, fx}) {
       last.textContent = who + '抢跑' + (result.deducted ? ' −1' : '') + ' · 早了 ' + Math.abs(result.ms) + ' ms'
       if (animate) fx?.shake?.(last)
     } else {
-      last.textContent = who + '抢到了 +1 · ' + result.ms + ' ms'
+      const diff = times.host != null && times.guest != null ? Math.abs(times.host - times.guest) : null
+      last.textContent = who + '抢到了 +1 · ' + (diff == null ? result.ms : '快了 ' + diff) + ' ms'
     }
   }
 
@@ -87,6 +101,33 @@ export function createReactView(container, {onTap, fx}) {
   return {
     update,
     flashTap,
+    postcard(state, myRole) {
+      const canvas = el('canvas', {width: 760, height: 440})
+      const g = canvas.getContext('2d')
+      g.fillStyle = '#193c46'
+      g.fillRect(0, 0, 760, 440)
+      for (let i = 0; i < 44; i++) {
+        g.fillStyle = i % 2 ? '#f29865' : '#ffeeb8'
+        g.beginPath()
+        g.arc(19 + i % 22 * 34, i < 22 ? 20 : 420, 6, 0, Math.PI * 2)
+        g.fill()
+      }
+      const other = myRole === 'host' ? 'guest' : 'host'
+      g.textAlign = 'center'
+      for (const [role, x, ms] of [[myRole, 205, mine.textContent], [other, 555, theirs.textContent]]) {
+        g.fillStyle = '#0d252b'
+        g.fillRect(x - 155, 68, 310, 300)
+        g.font = 'bold 35px sans-serif'
+        g.fillStyle = '#fff1ca'
+        g.fillText(role === myRole ? '我' : '对方', x, 135)
+        g.fillStyle = role === state?.winner ? '#7cf3bb' : '#fdb475'
+        g.font = 'bold 110px monospace'
+        g.fillText(state?.score?.[role] ?? 0, x, 253)
+        g.font = 'bold 34px monospace'
+        g.fillText(ms === '---' ? '未按下' : ms + ' ms', x, 325)
+      }
+      return {canvas, caption: '最后一拍 · ' + last.textContent}
+    },
     destroy() {
       clearTimeout(flashTimer)
       clearTimeout(boomTimer)

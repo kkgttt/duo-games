@@ -1,0 +1,119 @@
+/* 鼠标与手指都以棋盘实测范围为准。桌面的装饰层不占用操作区。 */
+.game .table-stage {
+  isolation: isolate;
+  border-radius: 18px;
+  overflow: hidden;
+  box-shadow: 0 2px 4px #36291123;
+}
+.game .table-stage > .table-mural {
+  top: 0;
+  left: 0;
+  width: 100%;
+  height: 100%;
+  z-index: -1;
+  border-radius: 0;
+  box-shadow: none;
+}
+.game .table-stage > .board-lens {
+  position: absolute;
+  width: 84px;
+  height: 84px;
+  z-index: 2;
+  border: 3px solid #fffbe4;
+  border-radius: 50%;
+  background: #d6b576;
+  box-shadow: 0 3px 12px #342c2090, 0 0 0 1px #754824;
+  pointer-events: none;
+}
+.table-stage > .board-lens[hidden] { display: none; }
+.game .table-stage > .overlay { z-index: 3; }
+.game .table-stage .gomoku-wrap canvas,
+.game .table-stage .reversi-wrap canvas,
+.game .table-stage .dots-wrap canvas {
+  touch-action: none;
+  -webkit-touch-callout: none;
+  cursor: crosshair;
+  border-radius: 3.2%;
+  box-shadow: 0 4px 0 #8b552e, 0 9px 16px #25190359;
+}
+.game .table-stage .reversi-wrap canvas { box-shadow: 0 4px #103b38, 0 9px 16px #03242580; }
+.game .table-stage .dots-wrap canvas { box-shadow: 0 2px #dcbf91, 0 4px #fff9db, 0 8px 14px #37291755; }
+.stone-tray.controls { align-items: center; gap: clamp(4px, 4vw, 24px); }
+.stone-tray .btn { min-height: 44px; padding: 5px 13px; }
+.gomoku-guide { display: flex; align-items: center; gap: 6px; font-size: 13px; color: #394c42; }
+.gomoku-guide:before {
+  content: '';
+  display: inline-block;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  box-shadow: 0 2px 2px #3e280f55;
+  background: radial-gradient(circle at 34% 29%, white, #fff6dd 45%, #c2a67d);
+}
+.gomoku-guide[data-stone='黑']:before {
+  background: radial-gradient(circle at 34% 29%, #879c90, #233834 43%, #0d1514);
+}
+.forest-balance {
+  width: min(82%, 500px);
+  flex: none;
+  height: 7px;
+  background: #fff9de;
+  align-self: center;
+  border: 1px solid #ad966d;
+  border-radius: 9px;
+  overflow: hidden;
+}
+.forest-balance span {
+  display: block;
+  height: 100%;
+  background: #173c35;
+  transition: width 240ms ease-out;
+}
+.game .table-stage .memory-grid { padding: 5px; box-sizing: border-box; }
+.game .table-stage .memory-card .memory-card__face,
+.game .table-stage .memory-card .memory-card__back {
+  border-radius: 14%;
+  box-shadow: 0 1px #fcf3c8, 0 3px #ab8755, 0 5px 7px #1b221d60;
+  pointer-events: none;
+}
+.game .table-stage .memory-card .memory-card__back { border-color: #e3ce90; }
+.game .table-stage .memory-card .memory-card__face {
+  border-color: #fae9bd;
+  background: linear-gradient(140deg,#fffdf2,#fffffb 37%,#ffe7b2);
+}
+.game .table-stage .memory-card.is-matched .memory-card__face {
+  border-color: #fcc654;
+  box-shadow: inset 0 0 0 2px #eeca73, 0 2px #c7973a, 0 4px 4px #44381550;
+  background: radial-gradient(ellipse at 30% 28%,#fffdf6 30%,#fff3c6 80%);
+}
+.memory-card.is-matched:after {
+  content: '';
+  position: absolute;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  background: linear-gradient(110deg,transparent 34%,#fff9d9a0 47%,transparent 60%);
+  background-size: 400% 100%;
+  background-position: 0 0;
+  pointer-events: none;
+  border-radius: 15%;
+  animation: pair-light 420ms 130ms ease-out both;
+}
+@keyframes pair-light {
+  from { background-position: 100% 0; }
+  to { background-position: 0 0; }
+}
+@media (max-height: 490px) and (orientation: landscape) {
+  .game[data-game='dots'] .dots-legend { display: none; }
+  .game[data-game='dots'] .dots-tip, .game[data-game='memory'] .memory-tip, .game[data-game='reversi'] .reversi-tip {
+    padding: 0;
+    min-height: 14px;
+  }
+  .game[data-game='reversi'] { gap: 4px; }
+  .game .table-stage .memory-grid { padding: 3px; gap: 5px; }
+}
+@media (max-width: 345px) {
+  .stone-tray .btn { padding: 4px 10px; }
+  .gomoku-guide { font-size: 12px; }
+}

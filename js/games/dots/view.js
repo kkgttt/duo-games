@@ -1,3 +1,4 @@
+import {boardSurface} from '../gomoku/tabletop.js'
 import {EMPTY, BLACK, stoneOf} from './logic.js'
 import {fitCanvas} from '../../core/gamekit.js'
 
@@ -12,7 +13,36 @@ export function strokeProgress(elapsed) {
   return {edge, fill: 1 - (1 - fill) ** 3}
 }
 
+// 网格坐标，整数为点。靠近交叉处优先选择靠近边中点的空边。
+// 正压在点或格心时没有明确方向，保持预览空白，不抢选第一条横边。
+export function pickEdge(state, x, y) {
+  const n = state.dots
+  const dx = Math.abs(x - Math.round(x))
+  const dy = Math.abs(y - Math.round(y))
+  if (Math.hypot(dx, dy) < 0.105 || Math.min(dx, dy) > 0.425) return null
+  let result = null
+  let nearest = Infinity
+  for (const type of ['h', 'v']) {
+    const h = type === 'h'
+    const normal = h ? dy : dx
+    const along = h ? dx : dy
+    const r = h ? Math.round(y) : Math.floor(y)
+    const c = h ? Math.floor(x) : Math.round(x)
+    const cols = h ? n - 1 : n
+    if (r < 0 || r >= (h ? n : n - 1) || c < 0 || c >= cols) continue
+    if (state[type][r * cols + c] !== EMPTY || normal > 0.425 || along < 0.085) continue
+    const weight = normal + 0.25 * (0.5 - along)
+    if (Math.abs(weight - nearest) < 0.025) return null
+    if (weight < nearest) {
+      nearest = weight
+      result = {type, r: r || 0, c: c || 0}
+    }
+  }
+  return result
+}
+
 export function createDotsView(canvas, fx = {}) {
+  const surface = boardSurface(canvas)
   let state = null
   let pending = null
   let hover = null
@@ -139,21 +169,44 @@ export function createDotsView(canvas, fx = {}) {
     const elapsed = anim ? now - anim.start : Infinity
     if (anim && (fx.reduced || document.hidden || elapsed >= (anim.boxes.length ? 296 : 135))) anim = null
     const {edge, fill} = strokeProgress(anim ? elapsed : Infinity)
-    ctx.fillStyle = '#fff9e9'
-    ctx.fillRect(0, 0, w, h)
-    ctx.strokeStyle = '#d3e1d5'
-    ctx.lineWidth = 0.8
-    ctx.beginPath()
-    for (let i = -2; i <= 4 * (dots - 1) + 2; i++) {
-      ctx.moveTo(ox + i * cell / 4, 0)
-      ctx.lineTo(ox + i * cell / 4, h)
-      ctx.moveTo(0, oy + i * cell / 4)
-      ctx.lineTo(w, oy + i * cell / 4)
-    }
-    ctx.stroke()
-    ctx.strokeStyle = '#c29859'
-    ctx.lineWidth = size * 0.009
-    ctx.strokeRect(0, 0, w, h)
+    surface(ctx, w, h, ctx => {
+      ctx.fillStyle = '#fff9eb'
+      ctx.fillRect(0, 0, w, h)
+      ctx.strokeStyle = '#d3e1d5'
+      ctx.lineWidth = 0.8
+      ctx.beginPath()
+      for (let i = -2; i <= 4 * (dots - 1) + 2; i++) {
+        ctx.moveTo(ox + i * cell / 4, 0)
+        ctx.lineTo(ox + i * cell / 4, h)
+        ctx.moveTo(0, oy + i * cell / 4)
+        ctx.lineTo(w, oy + i * cell / 4)
+      }
+      ctx.stroke()
+      ctx.fillStyle = '#d5786230'
+      ctx.fillRect(ox * 0.54, 0, 1.8, h)
+      // 活页孔和铅笔的标注线。
+      for (let c = 0; c < dots; c++) {
+        const x = ox + c * cell
+        ctx.fillStyle = '#b3a57c'
+        ctx.beginPath()
+        ctx.ellipse(x, oy * 0.38, cell * 0.072, cell * 0.059, 0, 0, Math.PI * 2)
+        ctx.fill()
+        ctx.beginPath()
+        ctx.moveTo(x, -1)
+        ctx.lineTo(x, oy * 0.38)
+        ctx.lineCap = 'round'
+        ctx.lineWidth = cell * 0.069
+        ctx.strokeStyle = '#537269'
+        ctx.stroke()
+        ctx.lineWidth *= 0.35
+        ctx.strokeStyle = '#b6d1bb'
+        ctx.stroke()
+      }
+      ctx.strokeStyle = '#c29859'
+      ctx.lineWidth = size * 0.009
+      ctx.strokeRect(0, 0, w, h)
+    })
+
     if (!state) return
     const boxes = dots - 1
 
@@ -192,7 +245,16 @@ export function createDotsView(canvas, fx = {}) {
     const ghost = pending || hover
     if (ghost && !state.winner) {
       const used = ghost.type === 'h' ? state.h[ghost.r * (dots - 1) + ghost.c] : state.v[ghost.r * dots + ghost.c]
-      if (used === EMPTY) drawGhost(ctx, ghost.type, ghost.r, ghost.c, turnOwner, pending ? 0.75 : 0.4, true)
+      if (used === EMPTY) {
+        drawGhost(ctx, ghost.type, ghost.r, ghost.c, turnOwner, pending ? 0.75 : 0.62, Boolean(pending))
+        for (const [x, y] of edgePoints(ghost.type, ghost.r, ghost.c)) {
+          ctx.beginPath()
+          ctx.arc(x, y, cell * 0.11, 0, Math.PI * 2)
+          ctx.strokeStyle = '#de912a'
+          ctx.lineWidth = 2
+          ctx.stroke()
+        }
+      }
     }
   }
 
@@ -203,46 +265,8 @@ export function createDotsView(canvas, fx = {}) {
     const rect = canvas.getBoundingClientRect()
     const x = event.clientX - rect.left
     const y = event.clientY - rect.top
-    const dots = state.dots
-    const boxes = dots - 1
-    let best = null
-    let bestDist = Infinity
-    for (let r = 0; r < dots; r++) {
-      for (let c = 0; c < boxes; c++) {
-        if (state.h[r * boxes + c] !== EMPTY) continue
-        const [a, b] = edgePoints('h', r, c)
-        const dist = distToSegment(x, y, a[0], a[1], b[0], b[1])
-        if (dist < bestDist) {
-          bestDist = dist
-          best = {type: 'h', r, c}
-        }
-      }
-    }
-    for (let r = 0; r < boxes; r++) {
-      for (let c = 0; c < dots; c++) {
-        if (state.v[r * dots + c] !== EMPTY) continue
-        const [a, b] = edgePoints('v', r, c)
-        const dist = distToSegment(x, y, a[0], a[1], b[0], b[1])
-        if (dist < bestDist) {
-          bestDist = dist
-          best = {type: 'v', r, c}
-        }
-      }
-    }
-    if (!best) return null
-    if (bestDist > metrics.cell * 0.45) return null
-    return best
-  }
-
-  /** 点到最近一条线段的距离 */
-  function distToSegment(px, py, x1, y1, x2, y2) {
-    const dx = x2 - x1
-    const dy = y2 - y1
-    const len2 = dx * dx + dy * dy
-    let t = len2 ? ((px - x1) * dx + (py - y1) * dy) / len2 : 0
-    if (t < 0) t = 0
-    else if (t > 1) t = 1
-    return Math.hypot(px - (x1 + t * dx), py - (y1 + t * dy))
+    if (x < 0 || y < 0 || x >= rect.width || y >= rect.height) return null
+    return pickEdge(state, (x - metrics.ox) / metrics.cell, (y - metrics.oy) / metrics.cell)
   }
 
   return {
@@ -253,6 +277,7 @@ export function createDotsView(canvas, fx = {}) {
       const [a, b] = edgePoints(type, r, c)
       return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
     },
+    get cell() { return metrics?.cell || 0 },
     setState(next) {
       if (state?.moves !== next.moves) {
         anim = null

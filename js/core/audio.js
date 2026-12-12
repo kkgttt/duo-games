@@ -53,7 +53,90 @@ function noise({dur = 0.1, vol = 0.2, delay = 0, hp = 800}) {
   src.start(t0)
 }
 
+// 海浪由两层不同频率的滤波声组成。缓冲区和振荡器只在玩家开启后创建。
+let unlocked = false
+let surf = null
+
+function stopSurf() {
+  if (!surf) return
+  for (const source of surf.sources) {
+    source.stop()
+    source.disconnect()
+  }
+  surf.gain.disconnect()
+  surf = null
+}
+
+function syncSurf() {
+  if (!unlocked || !store.get('surf') || document.hidden) {
+    stopSurf()
+    return
+  }
+  if (surf) return
+  try {
+    const ac = context()
+    if (!ac) return
+    const gain = ac.createGain()
+    gain.gain.setValueAtTime(0, ac.currentTime)
+    gain.gain.linearRampToValueAtTime(0.09, ac.currentTime + 1.2)
+    gain.connect(master)
+    surf = {sources: [], gain}
+    let seed = 4423
+    for (const [cutoff, period, duration] of [[470, 7.5, 2.11], [1900, 11.6, 2.93]]) {
+      const frames = Math.floor(duration * ac.sampleRate)
+      const buffer = ac.createBuffer(1, frames, ac.sampleRate)
+      const data = buffer.getChannelData(0)
+      for (let i = 0; i < frames; i++) {
+        seed = seed * 16807 % 2147483647
+        data[i] = seed / 1073741824 - 1
+      }
+      const source = ac.createBufferSource()
+      source.buffer = buffer
+      source.loop = true
+      const filter = ac.createBiquadFilter()
+      filter.type = 'lowpass'
+      filter.frequency.value = cutoff
+      filter.Q.value = -3
+      const swell = ac.createGain()
+      swell.gain.value = cutoff < 1000 ? 0.88 : 0.32
+      const depth = ac.createGain()
+      depth.gain.value = swell.gain.value * 0.82
+      const cycle = ac.createOscillator()
+      cycle.frequency.value = 1 / period
+      cycle.connect(depth).connect(swell.gain)
+      source.connect(filter).connect(swell).connect(gain)
+      source.start()
+      surf.sources.push(source)
+      cycle.start()
+      surf.sources.push(cycle)
+    }
+  } catch {
+    stopSurf()
+  }
+}
+
+if (typeof document !== 'undefined' && typeof window !== 'undefined') {
+  document.addEventListener?.('visibilitychange', syncSurf)
+  window.addEventListener?.('pagehide', stopSurf)
+  window.addEventListener?.('pageshow', syncSurf)
+}
+
 const SOUNDS = {
+  wood: () => {
+    noise({dur: 0.021, vol: 0.095, hp: 840})
+    tone({type: 'triangle', f: 408, to: 172, dur: 0.072, vol: 0.17, attack: 0.003})
+    tone({f: 117, to: 83, dur: 0.105, vol: 0.14})
+  },
+  paper: () => {
+    noise({dur: 0.075, vol: 0.062, hp: 2400})
+    noise({dur: 0.117, vol: 0.042, delay: 0.033, hp: 1300})
+    noise({dur: 0.063, vol: 0.026, delay: 0.118, hp: 3850})
+  },
+  glass: () => {
+    tone({f: 1124, dur: 0.21, vol: 0.091, attack: 0.002})
+    tone({f: 1816, dur: 0.19, vol: 0.056, delay: 0.002})
+    tone({f: 3050, dur: 0.09, vol: 0.02})
+  },
   click: () => tone({type: 'triangle', f: 620, to: 520, dur: 0.06, vol: 0.14}),
   ready: () => {
     tone({type: 'triangle', f: 520, dur: 0.08, vol: 0.18})
@@ -122,8 +205,15 @@ const SOUNDS = {
 export const audio = {
   /** 首次用户手势里调用一次，解锁移动端音频 */
   unlock() {
-    context()
+    unlocked = true
+    try {
+      context()
+      syncSurf()
+    } catch {
+      /* 音频上下文不可用时继续静音运行 */
+    }
   },
+  syncSurf,
   play(name) {
     if (!store.get('sound')) return
     const sound = SOUNDS[name]

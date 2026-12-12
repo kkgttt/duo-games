@@ -118,6 +118,23 @@ export const GAMES = {
   }
 }
 
+const editions = {
+  starbridge: ['星空群岛', '3–6 分钟', '转动太阳桥片，给航线接上下一段。'],
+  rings: ['海滨游乐场', '2 分钟', '按住蓄力，松手把木环投向靶心。', ['海湾码头', '青竹庭院', '落日沙丘']],
+  gomoku: ['午后木棋桌', '5–10 分钟', '在交点落子，试着连成一条直线。'],
+  reversi: ['森林棋盘', '5–10 分钟', '点亮起的位置，夹住并翻转白棋。'],
+  dots: ['彩色手账', '4 分钟', '点最后一条边，围住纸上的小方格。'],
+  airhockey: ['极光冰场', '90 秒起', '滑动球拍，把冰球打入对面的球门。', ['经典七分', '90 秒快赛']],
+  drawguess: ['双人画室', '2 分钟', '试试画笔，画一颗星星给自己看。', ['猜词对战', '合作画册']],
+  blockbattle: ['午夜霓虹街', '3 分钟', '移动方块，填满最下面一行。'],
+  snake: ['糖果花园', '90 秒', '向果子滑动，让小蛇吃掉它。'],
+  memory: ['童话收藏册', '3 分钟', '翻开两张卡，找出一样的图案。', ['水果', '海岸', '星空']],
+  react: ['复古电玩厅', '1 分钟', '看到绿灯再拍，试试看你的反应。']
+}
+for (const [id, [theme, duration, demo, options]] of Object.entries(editions)) {
+  Object.assign(GAMES[id], {theme, duration, demo, options})
+}
+
 export const GAME_LIST = Object.values(GAMES)
 
 export function isGameId(id) {
