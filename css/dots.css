@@ -18,7 +18,7 @@
   height: 100%;
 }
 
-/* 底部图例：黑方 / 白方 */
+/* 圈和叉也画在各自拿到的格子上。 */
 .dots-legend {
   display: flex;
   gap: var(--gap-3);
@@ -44,13 +44,15 @@
 }
 
 .dots-legend__dot--black {
-  background: linear-gradient(135deg, #5d6bd2 0%, #1b2350 100%);
-  box-shadow: 0 0 0 1px rgba(190, 200, 255, 0.45);
+  box-sizing: border-box;
+  border: 2px solid #116756;
 }
 
 .dots-legend__dot--white {
-  background: linear-gradient(135deg, #ffffff 0%, #c3cdf7 100%);
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.85);
+  border-radius: 0;
+  background:
+    linear-gradient(45deg,transparent 41%,#c85332 42% 58%,transparent 59%),
+    linear-gradient(-45deg,transparent 41%,#c85332 42% 58%,transparent 59%);
 }
 
 /* 底部提示 */

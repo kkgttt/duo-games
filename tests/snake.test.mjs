@@ -15,9 +15,11 @@ import {
   step,
   snapshotOf,
   parseSnapshot,
+  acceptSnapshot,
   inBounds
 } from '../js/games/snake/logic.js'
 import {chooseDirection} from '../js/games/snake/bot.js'
+import {createInitial} from '../js/games/snake/index.js'
 
 /** 手工摆一条蛇（cells[0] 是头） */
 function place(sim, role, cells, dir) {
@@ -53,8 +55,38 @@ test('开局：两条蛇对称、各 3 节、食物不压在蛇身上', () => {
     assert.ok(!taken.has(y * COLS + x), '食物不能和蛇重叠')
   }
   // 房主和客人的出生点镜像对称
-  assert.deepEqual(host.cells[0], [5, Math.floor(ROWS / 2)])
-  assert.deepEqual(guest.cells[0], [COLS - 6, Math.floor(ROWS / 2)])
+  assert.notEqual(host.cells[0][1], guest.cells[0][1])
+  assert.equal(host.cells[0][0] + guest.cells[0][0], COLS - 1)
+  assert.equal(host.cells[0][1] + guest.cells[0][1], ROWS - 1)
+})
+
+test('双方共用房主发出的出生位置与食物，无输入至少两秒安全', () => {
+  const initial = createInitial().initial
+  const host = parseSnapshot(initial)
+  const guest = parseSnapshot(JSON.parse(JSON.stringify(initial)))
+  assert.equal(host.foods.length, FOOD_COUNT)
+  assert.deepEqual(host.foods, guest.foods)
+  assert.deepEqual(host.snakes, guest.snakes)
+  while (host.elapsed < 2000) {
+    step(host)
+    assert.equal(host.over, null)
+    assert.deepEqual(host.foods, guest.foods)
+  }
+})
+
+test('客人只接收前进快照或同 tick 首个撞击快照', () => {
+  const host = quietSim()
+  const start = snapshotOf(host)
+  step(host)
+  const guest = acceptSnapshot(parseSnapshot(start), snapshotOf(host))
+  assert.equal(guest.tick, 1)
+  assert.equal(acceptSnapshot(guest, start), null)
+  assert.equal(acceptSnapshot(guest, snapshotOf(host)), null)
+  place(host, 'host', [[0, 0], [1, 0], [2, 0]], 'left')
+  step(host)
+  const final = acceptSnapshot(guest, snapshotOf(host))
+  assert.equal(final.reason, 'crash')
+  assert.equal(acceptSnapshot(final, snapshotOf(host)), null)
 })
 
 test('前进：头往前一格、尾巴让出一格，长度不变', () => {

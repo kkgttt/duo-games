@@ -5,14 +5,15 @@ import {createHud, createCountdown, createLoop} from '../../core/gamekit.js'
 import {el} from '../../core/ui.js'
 
 export function createInitial(ctx) {
-  return createState({now: ctx?.now?.() ?? Date.now()})
+  // 倒计时结束才进入随机等待，第一轮信号不能藏在倒计时里。
+  return createState({now: Math.max(ctx?.room?.()?.startedAt || 0, ctx?.now?.() ?? Date.now())})
 }
 
 export function mount(container, ctx) {
   const hud = createHud(ctx)
   const wrap = el('div', {class: 'stage'}, el('div', {class: 'react-wrap'}))
-  const view = createReactView(wrap.firstChild, {onTap: () => tap()})
-  const tip = el('div', {class: 'tiny muted react-tip'}, '灯变绿再拍，得 1 分；亮出炸弹别拍，拍到扣 1 分；提前拍算抢跑扣 1 分；一直没人拍会自动下一题')
+  const view = createReactView(wrap.firstChild, {onTap: tap, fx: ctx.fx})
+  const tip = el('div', {class: 'tiny muted react-tip'}, '绿灯抢拍 +1，拍中炸弹 −1，抢跑有分才扣。')
   container.append(hud.node, wrap, tip)
 
   const myRole = ctx.role
@@ -24,30 +25,34 @@ export function mount(container, ctx) {
 
   let state = null
   let finished = false
+  let lit = false
 
   function updateHud() {
     const room = ctx.room()
     hud.setPlayers()
     hud.setLabel(room ? `第 ${room.round} 局 · 先得 ${WIN_SCORE} 分` : '')
     hud.setScore(state?.score?.[myRole] ?? 0, state?.score?.[theirRole] ?? 0)
+    const now = ctx.now()
+    lit = isGo(state, now)
+    view.update(state, now, myRole)
     if (!state) return hud.setTurn('等待中', false)
     if (state.winner) {
       return hud.setTurn(state.winner === myRole ? '你赢了' : '你输了', state.winner === myRole)
     }
-    const go = isGo(state, ctx.now())
-    const bomb = go && state.kind === 'bomb'
-    hud.setTurn(bomb ? '别拍！' : go ? '拍！' : '等待…', go && !bomb)
+    const bomb = lit && state.kind === 'bomb'
+    hud.setTurn(bomb ? '别拍！' : lit ? '拍！' : '等待…', lit && !bomb)
   }
 
   async function hostBuzz(role) {
+    if (!ctx.live() || finished) return
     const result = buzz(ctx.state(), role, ctx.now())
     if (!result.ok) return
     await ctx.setState(result.state)
   }
 
-  function tap() {
+  function tap(event) {
     if (!state || finished || !ctx.live()) return
-    view.flashTap()
+    view.flashTap(event)
     ctx.audio.play('click')
     if (ctx.isHost) hostBuzz(myRole)
     else ctx.send('buzz', {})
@@ -57,9 +62,9 @@ export function mount(container, ctx) {
   function eventOf(prev, next) {
     if (!prev || prev.seq === next.seq) return ''
     if (next.winner) return 'over'
+    if (next.phase === 'go') return 'go'
     if (next.last?.timeout) return 'timeout'
     if (next.last?.bomb) return 'bomb'
-    if (next.phase === 'go') return 'go'
     if (next.last?.early) return 'early'
     return 'win'
   }
@@ -72,8 +77,7 @@ export function mount(container, ctx) {
       if (result.changed) ctx.setState(result.state).catch(() => {})
     }
     bot?.update()
-    view.update(state, ctx.now(), myRole)
-    updateHud()
+    if (lit !== isGo(state, ctx.now())) updateHud()
   })
   loop.start()
   updateHud()

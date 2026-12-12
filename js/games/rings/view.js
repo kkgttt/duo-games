@@ -1,79 +1,157 @@
 import {fitCanvas} from '../../core/gamekit.js'
-import {TARGETS, RADII, landing} from './logic.js'
+import {courseFor, landing, roleAt} from './logic.js'
+import {drawCourse} from './course-art.js'
 
-// 同一个投掷坐标系绘制目标、准星和落点，转屏后按可用空间等比重画。
-export function drawLane(canvas, state, angle, power, mine, feedback) {
-  const {ctx, w, h} = fitCanvas(canvas)
-  const scale = Math.min(w / 1.55, h / 1.29)
-  const ox = w / 2,
-    oy = h / 2 + 0.51 * scale
-  const x = v => ox + v * scale,
-    y = v => oy - v * scale
-  ctx.fillStyle = '#efe0bd'
-  ctx.fillRect(0, 0, w, h)
+export const FLIGHT_MS = 420
+export const REPLAY_MS = 800
+
+// 以每次房主确认的落点为终点。屏幕朝上是正 y 方向，离地高度单独计算。
+export function ringPose(shot, age, reduced = false) {
+  if (reduced) return {x: shot.x, y: shot.y, lift: 0, spin: 0}
+  const t = Math.max(0, Math.min(1, age / FLIGHT_MS))
+  const rebound = Math.max(0, Math.min(1, (age - FLIGHT_MS) / 165))
+  const lift = 0.64 * t * (1 - t) + 0.13 * rebound * (1 - rebound)
+  return {x: shot.x * t, y: shot.y * t, lift, spin: Math.PI * (3.75 * t + 0.25 * rebound)}
+}
+
+export function targetIndex(state, feedback) {
+  if (feedback) return feedback.shot.target
+  return Math.min(courseFor(state.variant).targets.length - 1, Math.floor(state.seq / 2))
+}
+
+function woodRing(ctx, x, y, radius, spin, lift, role) {
   ctx.save()
-  ctx.strokeStyle = '#cab995'
-  ctx.lineWidth = 1
-  for (let i = -6; i <= 6; i++) {
+  ctx.translate(x, y)
+  ctx.rotate(0.4 * Math.sin(spin) * Math.min(1, lift * 14))
+  ctx.scale(1, 1 - 0.42 * Math.abs(Math.sin(spin * 0.5)))
+  ctx.rotate(spin)
+  function arc(r, width, color, from = 0, to = Math.PI * 2) {
     ctx.beginPath()
-    ctx.moveTo(x(i / 8), y(-0.1))
-    ctx.lineTo(x(i / 8), y(1.15))
+    ctx.arc(0, 0, r, from, to)
+    ctx.strokeStyle = color
+    ctx.lineWidth = Math.max(1, width)
     ctx.stroke()
   }
-  for (let i = 0; i <= 9; i++) {
-    ctx.beginPath()
-    ctx.moveTo(x(-0.75), y(i / 8))
-    ctx.lineTo(x(0.75), y(i / 8))
-    ctx.stroke()
-  }
-  const targetId = feedback ? feedback.shot.target : Math.min(4, Math.floor((state?.seq || 0) / 2))
-  const target = TARGETS[targetId]
-  function circle(at, radius, fill, stroke) {
-    ctx.beginPath()
-    ctx.arc(x(at.x), y(at.y), radius * scale, 0, Math.PI * 2)
-    if (fill) {
-      ctx.fillStyle = fill
-      ctx.fill()
-    }
-    if (stroke) {
-      ctx.strokeStyle = stroke
-      ctx.lineWidth = Math.max(1.3, scale * 0.012)
-      ctx.stroke()
-    }
-  }
-  for (let k = 2; k >= 0; k--) circle(target, RADII[k], ['#e78b56', '#f5cc7b', '#93b5a1'][k], '#45584a')
-  // 木钉和投掷线让玩家能看清目标的中心与出手位置。
-  circle(target, 0.032, '#485843')
-  ctx.fillStyle = '#a66037'
-  ctx.fillRect(x(target.x) - scale * 0.014, y(target.y) - scale * 0.08, scale * 0.028, scale * 0.08)
-  circle({x: target.x, y: target.y + 0.08}, 0.017, '#ffe3a1', '#795c3d')
-  ctx.strokeStyle = '#596b54'
-  ctx.lineWidth = Math.max(1, scale * 0.008)
-  ctx.beginPath()
-  ctx.moveTo(x(-0.28), y(-0.035))
-  ctx.lineTo(x(0.28), y(-0.035))
-  ctx.stroke()
-  const origin = {x: 0, y: 0}
-  if (mine && !feedback) {
-    const far = landing(angle, power == null ? 1 : power)
-    ctx.beginPath()
-    ctx.setLineDash([5, 6])
-    ctx.moveTo(ox, oy)
-    ctx.lineTo(x(far.x), y(far.y))
-    ctx.strokeStyle = '#5b6c50'
-    ctx.lineWidth = 2
-    ctx.stroke()
-    ctx.setLineDash([])
-    if (power != null) circle(far, 0.035, null, '#bd5734')
-  }
-  circle(origin, 0.055, null, '#b95433')
-  circle(origin, 0.034, null, '#edd099')
-  const last = feedback?.shot || state?.shots[state.shots.length - 1]
-  if (last && last.target === targetId) {
-    const t = feedback ? Math.min(1, (performance.now() - feedback.at) / 450) : 1
-    const point = {x: last.x * t, y: last.y * t + Math.sin(Math.PI * t) * 0.17}
-    circle(point, 0.058, null, last.role === 'host' ? '#c24f2e' : '#294e83')
-    circle(point, 0.046, null, '#ffe9b9')
+  arc(radius, radius * 0.49, '#553321')
+  arc(radius, radius * 0.34, '#c47636')
+  arc(radius * 1.08, radius * 0.12, '#f5c577')
+  for (let i = 0; i < 3; i++) {
+    const a = i * 2 * Math.PI / 3
+    arc(radius, radius * 0.47, role === 'host' ? '#bc3c28' : '#244c7b', a, a + 0.48)
+    arc(radius, radius * 0.47, '#fff3c8', a + 0.09, a + 0.16)
   }
   ctx.restore()
+}
+
+function markScore(ctx, layout, shot, x, y, elapsed, reduced) {
+  const {scale, w, h} = layout
+  const t = Math.min(1, elapsed / (REPLAY_MS - FLIGHT_MS))
+  ctx.save()
+  if (shot.points && !reduced) {
+    ctx.beginPath()
+    ctx.arc(x, y, (0.07 + t * 0.17) * scale, 0, Math.PI * 2)
+    ctx.lineWidth = 2.8 * (1 - t)
+    ctx.strokeStyle = '#fff0a7'
+    ctx.stroke()
+  }
+  const size = Math.max(16, Math.min(30, 0.115 * scale))
+  const label = shot.points ? '+' + shot.points : '偏了'
+  ctx.font = '900 ' + size + 'px system-ui, sans-serif'
+  ctx.textAlign = 'center'
+  ctx.textBaseline = 'middle'
+  ctx.strokeStyle = '#fff4d6'
+  ctx.lineWidth = 4
+  ctx.lineJoin = 'round'
+  ctx.fillStyle = shot.points ? '#86401f' : '#634c40'
+  ctx.globalAlpha = reduced ? 1 : Math.min(1, (1 - t) * 5)
+  const tx = Math.max(size, Math.min(w - size, x))
+  const ty = Math.max(size, Math.min(h - size, y - scale * 0.13 - (reduced ? 0 : t * size)))
+  ctx.strokeText(label, tx, ty)
+  ctx.fillText(label, tx, ty)
+  ctx.restore()
+}
+
+export function createLane(canvas, background) {
+  let layout = null
+  let lastTarget = null
+  let idle = false
+
+  function resize() {
+    const {w, h, ctx} = fitCanvas(canvas)
+    const ground = fitCanvas(background).ctx
+    const scale = Math.min(w / 1.45, h / 1.36)
+    layout = {ctx, ground, scale, w, h, ox: w / 2, oy: h / 2 + 0.51 * scale}
+    lastTarget = null
+    idle = false
+  }
+  const observer = typeof ResizeObserver === 'function' ? new ResizeObserver(resize) : null
+  observer?.observe(canvas)
+  window.addEventListener('resize', resize)
+  resize()
+
+  function draw(state, aim, power, mine, feedback, age, reduced) {
+    if (!state) return
+    const {ctx, ground, w, h, ox, oy, scale} = layout
+    const target = courseFor(state.variant).targets[targetIndex(state, feedback)]
+    const still = !mine && !feedback
+    if (target !== lastTarget) {
+      drawCourse(ground, layout, state.variant, target)
+      lastTarget = target
+    } else if (still && idle) return
+    idle = still
+    ctx.clearRect(0, 0, w, h)
+    const x = v => ox + v * scale
+    const y = v => oy - v * scale
+    if (mine && !feedback) {
+      const far = landing(aim, power ?? 1)
+      ctx.save()
+      ctx.beginPath()
+      ctx.setLineDash([5, 5])
+      ctx.moveTo(ox, oy)
+      ctx.lineTo(x(far.x), y(far.y))
+      ctx.strokeStyle = '#323f36'
+      ctx.lineWidth = 2
+      ctx.stroke()
+      if (power != null) {
+        ctx.setLineDash([])
+        ctx.beginPath()
+        ctx.arc(x(far.x), y(far.y), 0.045 * scale, 0, Math.PI * 2)
+        ctx.strokeStyle = '#823d26'
+        ctx.stroke()
+      }
+      ctx.restore()
+    }
+    const latest = feedback?.shot || state.shots[state.shots.length - 1]
+    if (latest && latest.target === targetIndex(state, feedback)) {
+      const pose = ringPose(latest, feedback ? age : REPLAY_MS, reduced)
+      const radius = scale * 0.061
+      ctx.beginPath()
+      ctx.ellipse(x(pose.x), y(pose.y) + 3, radius, radius * 0.8, 0, 0, Math.PI * 2)
+      ctx.strokeStyle = 'rgba(69, 41, 23, ' + (0.34 - pose.lift) + ')'
+      ctx.lineWidth = radius * 0.55
+      ctx.stroke()
+      woodRing(ctx, x(pose.x), y(pose.y + pose.lift), radius, pose.spin, pose.lift, latest.role)
+      if (feedback && (age >= FLIGHT_MS || reduced)) {
+        markScore(ctx, layout, latest, x(latest.x), y(latest.y), Math.max(0, age - FLIGHT_MS), reduced)
+      }
+    }
+    if (!feedback && !state.winner) woodRing(ctx, ox, oy, scale * 0.06, 0, 0, roleAt(state.seq))
+  }
+
+  function impact(shot, fx) {
+    const rect = canvas.getBoundingClientRect()
+    const {ox, oy, scale} = layout
+    const x = rect.left + ox + scale * shot.x
+    const y = rect.top + oy - scale * shot.y
+    fx.burst(x, y, shot.points ? '#ffd875' : '#a66337', shot.points ? 9 : 4, shot.points ? 'spark' : 'wood')
+  }
+
+  return {
+    draw,
+    impact,
+    destroy() {
+      observer?.disconnect()
+      window.removeEventListener('resize', resize)
+    }
+  }
 }

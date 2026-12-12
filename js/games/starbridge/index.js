@@ -6,7 +6,8 @@ import {nextBridgeMove} from './bot.js'
 
 export function createInitial(ctx) {
   const room = ctx.room()
-  return createState(room.coopLevel || 0, room.startedAt)
+  const level = room.coopLevel || 0
+  return createState(room.contentVersion === 2 || level < 3 ? level : 0, room.startedAt)
 }
 
 export function mount(container, ctx) {
@@ -14,7 +15,7 @@ export function mount(container, ctx) {
   let finished = false
   let lastBot = 0
   const input = createTurnInput(ctx, 'bridgeturn', applyTurn)
-  const view = createBridgeView(container, ctx.role, i => {
+  const view = createBridgeView(container, ctx, i => {
     if (!state || !ctx.live() || state.result) return
     input.submit({roundId: state.roundId, i, version: state.turns[i]})
   })
@@ -35,15 +36,17 @@ export function mount(container, ctx) {
   ctx.setBot(bot)
   const loop = createLoop(() => {
     countdown.update()
+    view.update()
     bot?.update()
   })
   loop.start()
   return {
-    onState(next, prev) {
+    onState(next) {
       if (next?.t !== 'starbridge') return
+      const moved = state && next.roundId === state.roundId && next.left < state.left
       state = next
-      view.display(next)
-      if (prev?.t === next.t && next.left < prev.left) {
+      view.display(next, moved)
+      if (moved) {
         ctx.audio.play('place')
         ctx.haptics.buzz(9)
       }

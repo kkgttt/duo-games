@@ -1,7 +1,7 @@
 import {createState, applyMove, counts, noteFor, SIZE, EMPTY} from './logic.js'
 import {createReversiView} from './view.js'
 import {createReversiBot} from './bot.js'
-import {createHud, createCountdown, createLoop, burstAt, fitBox} from '../../core/gamekit.js'
+import {createHud, createCountdown, createLoop, fitBox} from '../../core/gamekit.js'
 import {el, toast} from '../../core/ui.js'
 
 export function createInitial(ctx) {
@@ -19,7 +19,7 @@ export function mount(container, ctx) {
   const tip = el('div', {class: 'tiny muted reversi-tip'}, '')
   container.append(hud.node, wrap, tip)
 
-  const view = createReversiView(canvas)
+  const view = createReversiView(canvas, ctx.fx, () => ctx.audio.play('move'))
   view.setRole(ctx.role)
   // 棋盘按舞台实际宽高取小的一边，矮屏（横屏手机、桌面窗口）下不压住比分条
   const releaseSizing = fitBox(board, {ratio: 1, onResize: () => view.draw()})
@@ -39,8 +39,7 @@ export function mount(container, ctx) {
     const room = ctx.room()
     hud.setPlayers()
     const counted = state ? counts(state.board) : {black: 0, white: 0}
-    const round = room && room.round ? room.round : 1
-    hud.setLabel(`第 ${round} 局 · 黑 ${counted.black} : 白 ${counted.white}`)
+    hud.setLabel(`黑${counted.black} · 白${counted.white}`)
     hud.setRoleScores(room?.scores)
 
     if (!state) {
@@ -58,8 +57,8 @@ export function mount(container, ctx) {
     const waiting = ctx.bot && state.turn === 'guest' ? '人机思考中' : '对方思考中'
     hud.setTurn(mine ? '轮到你' : waiting, mine)
     tip.textContent = mine
-      ? '点空位落子：至少一个方向夹住对方棋子就能下，被夹住的子会翻成你的颜色'
-      : '等对方落子…'
+      ? `你执${state.first === ctx.role ? '黑' : '白'}，点金圈翻转夹住的棋子`
+      : `你执${state.first === ctx.role ? '黑' : '白'}，等对方落子…`
   }
 
   /** 房主权威：落子只有房主能写进权威状态 */
@@ -137,17 +136,16 @@ export function mount(container, ctx) {
       pendingCell = null
       clearTimeout(pendingTimer)
       view.setPending(null)
-      if (!prev || prev.moves !== next.moves) {
-        if (next.lastMove) {
-          view.animate(next.lastMove, next.flipped)
-          ctx.audio.play('place')
-          ctx.haptics.buzz(10)
-          const spot = view.cellCenter(next.lastMove[0], next.lastMove[1])
-          const dpr = canvas.width / (canvas.getBoundingClientRect().width || 1)
-          burstAt(ctx, canvas, spot[0] * dpr, spot[1] * dpr, '#45e3a0')
+      if (next.lastMove && prev?.moves + 1 === next.moves && !document.hidden) {
+        view.animate(next.lastMove, next.flipped)
+        ctx.audio.play('place')
+        ctx.haptics.buzz(10)
+        const [x, y] = view.cellCenter(...next.lastMove)
+        const rect = canvas.getBoundingClientRect()
+        ctx.fx.burst(rect.left + x, rect.top + y, '#efc76c', 5, 'ripple')
+        if (!next.winner && prev.turn === next.turn) {
+          toast(next.turn === ctx.role ? '对方无子可下，你继续' : '本回合无子可下，对方继续')
         }
-        // 轮次没变 = 对方没子可下，被跳过了
-        if (prev && prev.turn === next.turn) toast('对方没子可下，你继续下')
       }
       if (next.winner && !finished) {
         finished = true

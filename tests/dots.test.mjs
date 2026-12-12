@@ -18,6 +18,7 @@ import {
   boxesOpened,
   totalEdges
 } from '../js/games/dots/logic.js'
+import {strokeProgress} from '../js/games/dots/view.js'
 import {chooseMove, chainCost} from '../js/games/dots/bot.js'
 
 /** 造一个指定局面的状态（测试用：直接摆好已连的边） */
@@ -358,4 +359,16 @@ test('人机：给的边一定合法，而且能走完整局', () => {
   }
   assert.ok(state.winner, '棋局一定会结束')
   assert.equal(state.moves, totalEdges(state))
+})
+
+test('铅笔线先行，再铺格色，刷新率变化时最终都完整显示', () => {
+  assert.deepEqual(strokeProgress(0), {edge: 0, fill: 0})
+  assert.ok(strokeProgress(90).edge > 0.5)
+  assert.equal(strokeProgress(90).fill, 0)
+  assert.equal(strokeProgress(140).edge, 1)
+  assert.ok(strokeProgress(140).fill > 0 && strokeProgress(140).fill < 1)
+  for (const hz of [30, 60, 120]) {
+    const finished = Math.ceil(hz * 0.296) * 1000 / hz
+    assert.deepEqual(strokeProgress(finished), {edge: 1, fill: 1})
+  }
 })

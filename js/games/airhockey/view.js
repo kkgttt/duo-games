@@ -1,14 +1,36 @@
 import {TABLE} from './logic.js'
 import {fitCanvas} from '../../core/gamekit.js'
 
-const HOST_GRADIENT = ['#7b88ff', '#2fdcff']
-const GUEST_GRADIENT = ['#ff7bb0', '#ffcb5c']
+const INK = '#223f3d'
+const PADS = {host: ['#549fd6', '#285986'], guest: ['#f79551', '#a64b31']}
+
+function circle(ctx, x, y, r, fill, stroke, width = 0.85) {
+  ctx.beginPath()
+  ctx.arc(x, y, r, 0, Math.PI * 2)
+  if (fill) {
+    ctx.fillStyle = fill
+    ctx.fill()
+  }
+  if (stroke) {
+    ctx.lineWidth = width
+    ctx.strokeStyle = stroke
+    ctx.stroke()
+  }
+}
 
 /**
  * 球台绘制。rotated=true 时整体旋转 180°（客人的视角：自己的球门在下）。
  */
-export function createHockeyView(canvas, {rotated = false} = {}) {
+export function createHockeyView(canvas, {rotated = false, fx} = {}) {
   const trail = []
+  let glow = null
+
+  function goal(scorer) {
+    trail.length = 0
+    const top = scorer === 'host'
+    if (!fx?.reduced) glow = {top: top !== rotated, at: performance.now()}
+    return [TABLE.w / 2, top ? 2 : TABLE.h - 2]
+  }
 
   function toView(x, y) {
     return rotated ? [TABLE.w - x, TABLE.h - y] : [x, y]
@@ -24,33 +46,79 @@ export function createHockeyView(canvas, {rotated = false} = {}) {
     ctx.closePath()
   }
 
-  function drawPaddle(ctx, pad, colors, scale) {
+  function drawPaddle(ctx, pad, role, pressed) {
     const [x, y] = toView(pad.x, pad.y)
-    const r = TABLE.paddleR * scale
-    const grad = ctx.createLinearGradient(x - r, y - r, x + r, y + r)
-    grad.addColorStop(0, colors[0])
-    grad.addColorStop(1, colors[1])
-    ctx.save()
-    ctx.shadowColor = 'rgba(0,0,0,.55)'
-    ctx.shadowBlur = r * 0.8
-    ctx.fillStyle = grad
+    const [color, edge] = PADS[role]
+    const r = TABLE.paddleR
+    const lift = pressed ? 0 : 1.05
+    if (pressed) circle(ctx, x, y, r + 1.6, null, edge, 0.65)
+    circle(ctx, x, y + 0.52, r, edge)
+    circle(ctx, x, y - lift, r - 0.4, color, INK)
+    circle(ctx, x, y - lift, r - 2, null, '#fffae6', 0.58)
+    circle(ctx, x, y - lift, r * 0.55, edge)
+    circle(ctx, x, y - lift * 2, r * 0.48, color)
+    ctx.fillStyle = '#ffffff96'
     ctx.beginPath()
-    ctx.arc(x, y, r, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.restore()
-    // 果冻质感：内圈高光 + 左上角镜面反光
-    ctx.strokeStyle = 'rgba(255,255,255,.6)'
-    ctx.lineWidth = Math.max(1, r * 0.13)
-    ctx.beginPath()
-    ctx.arc(x, y, r * 0.72, 0, Math.PI * 2)
-    ctx.stroke()
-    ctx.fillStyle = 'rgba(255,255,255,.55)'
-    ctx.beginPath()
-    ctx.ellipse(x - r * 0.32, y - r * 0.4, r * 0.34, r * 0.18, -0.5, 0, Math.PI * 2)
+    ctx.ellipse(x - 1.1, y - 1.3 - lift * 2, 1.85, 0.82, -0.58, 0, Math.PI * 2)
     ctx.fill()
   }
 
-  function draw({puck, paddles}) {
+  function drawRink(ctx, now) {
+    const {w, h, goalW} = TABLE
+    roundRect(ctx, 0.7, 0.7, w - 1.4, h - 1.4, 6)
+    ctx.fillStyle = '#e2f5ee'
+    ctx.fill()
+    ctx.strokeStyle = INK
+    ctx.lineWidth = 1.35
+    ctx.stroke()
+    const mid = h / 2
+    ctx.setLineDash([3, 2])
+    ctx.beginPath()
+    ctx.moveTo(1.5, mid)
+    ctx.lineTo(w - 1.5, mid)
+    ctx.strokeStyle = '#78a799'
+    ctx.lineWidth = 0.64
+    ctx.stroke()
+    ctx.setLineDash([])
+    circle(ctx, w / 2, mid, 16, '#effaf4', '#78a799')
+    circle(ctx, w / 2, mid, 7, null, '#bdd6cb', 0.5)
+    for (const top of [true, false]) {
+      const role = top !== rotated ? 'guest' : 'host'
+      const [color, edge] = PADS[role]
+      const y = top ? 0 : h
+      ctx.save()
+      ctx.translate(w / 2, y)
+      if (!top) ctx.rotate(Math.PI)
+      ctx.beginPath()
+      ctx.arc(0, 0, goalW * 0.64, 0, Math.PI)
+      ctx.fillStyle = color + '27'
+      ctx.fill()
+      ctx.strokeStyle = color
+      ctx.lineWidth = 0.78
+      ctx.stroke()
+      const age = glow && glow.top === top && !fx?.reduced ? (now - glow.at) / 480 : 1
+      if (age < 1) {
+        ctx.globalAlpha = 1 - age
+        ctx.beginPath()
+        ctx.arc(0, 0, 9 + age * 25, 0, Math.PI)
+        ctx.strokeStyle = '#ec9c30'
+        ctx.lineWidth = 2.2
+        ctx.stroke()
+        ctx.globalAlpha = 1
+      }
+      roundRect(ctx, -goalW / 2, -1, goalW, 4.6, 1.7)
+      ctx.fillStyle = age < 0.66 ? '#ec9c30' : edge
+      ctx.fill()
+      for (const side of [-1, 1]) {
+        circle(ctx, side * 27, 47, 7.4, null, color, 0.52)
+        circle(ctx, side * 27, 47, 1.35, color)
+        circle(ctx, side * goalW / 2, 1.8, 1.3, '#fffbea', INK, 0.48)
+      }
+      ctx.restore()
+    }
+  }
+
+  function draw({puck, paddles}, pressed = false) {
     const {w, h, ctx} = fitCanvas(canvas)
     const scale = Math.min(w / TABLE.w, h / TABLE.h)
     const ox = (w - TABLE.w * scale) / 2
@@ -61,86 +129,30 @@ export function createHockeyView(canvas, {rotated = false} = {}) {
     ctx.translate(ox, oy)
     ctx.scale(scale, scale)
 
-    // 台面：圆润边角 + 糖果蓝渐变 + 顶部柔光
-    const bg = ctx.createLinearGradient(0, 0, TABLE.w, TABLE.h)
-    bg.addColorStop(0, '#1d5a94')
-    bg.addColorStop(1, '#123a66')
-    ctx.save()
-    ctx.shadowColor = 'rgba(0,0,0,.55)'
-    ctx.shadowBlur = 20
-    roundRect(ctx, 0, 0, TABLE.w, TABLE.h, 12)
-    ctx.fillStyle = bg
-    ctx.fill()
-    ctx.restore()
-    ctx.save()
-    roundRect(ctx, 0, 0, TABLE.w, TABLE.h, 12)
-    ctx.clip()
-    const sheen = ctx.createLinearGradient(0, 0, 0, TABLE.h * 0.45)
-    sheen.addColorStop(0, 'rgba(255,255,255,.2)')
-    sheen.addColorStop(1, 'rgba(255,255,255,0)')
-    ctx.fillStyle = sheen
-    ctx.fillRect(0, 0, TABLE.w, TABLE.h * 0.45)
-    ctx.restore()
-    ctx.strokeStyle = 'rgba(255,255,255,.34)'
-    ctx.lineWidth = 1.4
-    roundRect(ctx, 0, 0, TABLE.w, TABLE.h, 12)
-    ctx.stroke()
-
-    // 中线与中圈
-    ctx.strokeStyle = 'rgba(255,255,255,.24)'
-    ctx.lineWidth = 1.1
-    ctx.beginPath()
-    ctx.moveTo(0, TABLE.h / 2)
-    ctx.lineTo(TABLE.w, TABLE.h / 2)
-    ctx.stroke()
-    ctx.save()
-    ctx.shadowColor = 'rgba(47,220,255,.6)'
-    ctx.shadowBlur = 6
-    ctx.beginPath()
-    ctx.arc(TABLE.w / 2, TABLE.h / 2, 16, 0, Math.PI * 2)
-    ctx.stroke()
-    ctx.restore()
-
-    // 球门（带一点光晕）
-    const goalLeft = (TABLE.w - TABLE.goalW) / 2
-    ctx.save()
-    ctx.shadowColor = 'rgba(255,255,255,.5)'
-    ctx.shadowBlur = 6
-    ctx.fillStyle = '#07122a'
-    roundRect(ctx, goalLeft, -2, TABLE.goalW, 5, 2.5)
-    ctx.fill()
-    roundRect(ctx, goalLeft, TABLE.h - 3, TABLE.goalW, 5, 2.5)
-    ctx.fill()
-    ctx.restore()
-
-    // 球与拖尾
+    const now = performance.now()
+    drawRink(ctx, now)
     const [px, py] = toView(puck.x, puck.y)
-    trail.push([px, py])
-    if (trail.length > 10) trail.shift()
-    for (let i = 0; i < trail.length; i++) {
-      const [tx, ty] = trail[i]
-      ctx.globalAlpha = (i / trail.length) * 0.3
-      ctx.fillStyle = '#bfe9ff'
-      ctx.beginPath()
-      ctx.arc(tx, ty, TABLE.puckR * (0.5 + (i / trail.length) * 0.5), 0, Math.PI * 2)
-      ctx.fill()
+    const speed = Math.hypot(puck.vx, puck.vy)
+    const prev = trail[trail.length - 1]
+    if (fx?.reduced || speed < 12 || (prev && Math.hypot(px - prev.x, py - prev.y) > 22)) {
+      trail.length = 0
+    } else {
+      const life = 65 + 100 * Math.min(1, speed / TABLE.maxSpeed)
+      while (trail.length && (now - trail[0].at > life || trail.length > 16)) trail.shift()
+      for (const point of trail) {
+        const strength = 1 - (now - point.at) / life
+        ctx.globalAlpha = strength * 0.42
+        circle(ctx, point.x, point.y, 1 + 2.5 * strength, '#d88725')
+      }
+      ctx.globalAlpha = 1
+      if (!prev || prev.x !== px || prev.y !== py) trail.push({x: px, y: py, at: now})
     }
-    ctx.globalAlpha = 1
-    ctx.save()
-    ctx.shadowColor = '#2fdcff'
-    ctx.shadowBlur = 10
-    ctx.fillStyle = '#ffffff'
-    ctx.beginPath()
-    ctx.arc(px, py, TABLE.puckR, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.restore()
-    ctx.fillStyle = 'rgba(47,220,255,.55)'
-    ctx.beginPath()
-    ctx.arc(px, py, TABLE.puckR * 0.55, 0, Math.PI * 2)
-    ctx.fill()
-
-    drawPaddle(ctx, paddles.host, HOST_GRADIENT, 1)
-    drawPaddle(ctx, paddles.guest, GUEST_GRADIENT, 1)
+    drawPaddle(ctx, paddles.host, 'host', pressed && !rotated)
+    drawPaddle(ctx, paddles.guest, 'guest', pressed && rotated)
+    circle(ctx, px, py + 0.65, TABLE.puckR, '#22474245')
+    circle(ctx, px, py, TABLE.puckR, INK)
+    circle(ctx, px, py - 0.36, TABLE.puckR - 1.08, '#f9bd3c')
+    circle(ctx, px - 0.9, py - 1.45, 0.9, '#fff6c4')
 
     ctx.restore()
     return {scale, ox, oy}
@@ -154,5 +166,5 @@ export function createHockeyView(canvas, {rotated = false} = {}) {
     return rotated ? [TABLE.w - x, TABLE.h - y] : [x, y]
   }
 
-  return {draw, toView, toWorld, clearTrail: () => (trail.length = 0)}
+  return {draw, goal, toView, toWorld, clearTrail: () => (trail.length = 0)}
 }

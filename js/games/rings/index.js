@@ -1,30 +1,33 @@
 import {el} from '../../core/ui.js'
 import {createCountdown, createHud, createLoop} from '../../core/gamekit.js'
 import {createTurnInput} from '../../core/turn-input.js'
-import {createState, roleAt, aimAt, powerAt, applyShot, TARGETS} from './logic.js'
+import {createState, roleAt, aimAt, powerAt, applyShot, courseFor} from './logic.js'
 import {botShot} from './bot.js'
-import {drawLane} from './view.js'
+import {createLane, targetIndex, FLIGHT_MS, REPLAY_MS} from './view.js'
 
 export function createInitial(ctx) {
-  return createState(ctx.room().startedAt)
+  const room = ctx.room()
+  return createState(room.startedAt, room.contentVersion === 2 ? room.variant : 0)
 }
 
 export function mount(container, ctx) {
   const hud = createHud(ctx)
   const input = createTurnInput(ctx, 'ringthrow', applyShot)
+  const background = el('canvas', {'aria-hidden': 'true'})
   const canvas = el('canvas', {'aria-label': '投环场地'})
-  const stage = el('div', {class: 'stage ring-stage'}, canvas)
+  const stage = el('div', {class: 'stage ring-stage'}, background, canvas)
   const text = el('span', null, '按住瞄准，松手投环')
   const fill = el('i', null)
   const pad = el(
     'button',
-    {class: 'ring-pad', type: 'button'},
+    {class: 'ring-pad', type: 'button', disabled: true},
     el('span', {class: 'ring-charge'}, fill),
     text
   )
   const note = el('div', {class: 'ring-note', 'aria-live': 'polite'}, '从外圈到靶心依次得 1、2、3 分。')
   container.append(hud.node, stage, el('div', {class: 'ring-controls'}, note, pad))
   const countdown = createCountdown(ctx, stage)
+  const lane = createLane(canvas, background)
   let state = null,
     hold = null,
     start = performance.now(),
@@ -101,16 +104,49 @@ export function mount(container, ctx) {
       }
     : null
   ctx.setBot(bot)
+  function updateHud() {
+    const {targets} = courseFor(state.variant)
+    const target = targetIndex(state, feedback)
+    hud.setLabel(target + 1 + '/' + targets.length + ' · ' + targets[target].name)
+    if (feedback) {
+      hud.setTurn(feedback.landed ? '落点确认' : '飞行中', false)
+    } else {
+      const mine = roleAt(state.seq) === ctx.role
+      hud.setTurn(state.winner ? '本局结束' : mine ? '你来投' : '对方投环', mine && !state.winner)
+    }
+  }
+
+  function land() {
+    const {shot} = feedback
+    feedback.landed = true
+    note.textContent = (shot.role === ctx.role ? '你' : '对方') +
+      (shot.points ? '套中，得 ' + shot.points + ' 分' : '未套中，得 0 分')
+    hud.setRoleScores(state.score)
+    updateHud()
+    ctx.audio.play(shot.points ? 'correct' : 'wall')
+    ctx.haptics.buzz(12)
+    if (!ctx.fx.reduced) lane.impact(shot, ctx.fx)
+  }
+
   const loop = createLoop(() => {
     countdown.update()
-    if (sentAt && performance.now() - sentAt > 1400) sentAt = 0
-    if (feedback && performance.now() - feedback.at > 680) feedback = null
-    const power = hold ? powerAt(performance.now() - hold.at) : null
+    const now = performance.now()
+    if (sentAt && now - sentAt > 1400) sentAt = 0
+    const age = feedback ? now - feedback.at : 0
+    if (feedback && !feedback.landed && (age >= FLIGHT_MS || ctx.fx.reduced)) land()
+    if (feedback && age >= REPLAY_MS) {
+      feedback = null
+      updateHud()
+    }
+    const power = hold ? powerAt(now - hold.at) : null
     const mine = myTurn()
-    pad.disabled = !mine || Boolean(feedback) || Boolean(sentAt)
-    text.textContent = feedback ? '落点确认' : !mine ? '对方投环中' : hold ? '松手投环' : '按住蓄力'
-    fill.style.transform = 'scaleX(' + (power || 0) + ')'
-    drawLane(canvas, state, hold ? hold.angle : angle(), power, mine, feedback)
+    const disabled = !mine || Boolean(feedback) || Boolean(sentAt)
+    if (pad.disabled !== disabled) pad.disabled = disabled
+    const label = feedback || sentAt ? '投环中' : !mine ? '等候出手' : hold ? '松手投环' : '按住蓄力'
+    if (text.textContent !== label) text.textContent = label
+    const transform = 'scaleX(' + (power || 0) + ')'
+    if (fill.style.transform !== transform) fill.style.transform = transform
+    lane.draw(state, hold ? hold.angle : angle(), power, mine, feedback, age, ctx.fx.reduced)
     bot?.update()
     if (state?.winner && !feedback && !ended) {
       ended = true
@@ -123,37 +159,32 @@ export function mount(container, ctx) {
   })
   loop.start()
   return {
-    onState(next, prev) {
+    onState(next) {
       if (next?.t !== 'rings') return
       if (!state || state.seq !== next.seq) {
         hold = null
         start = performance.now()
         sentAt = 0
-        if (next.seq && (!prev || next.seq !== prev.seq)) {
+        if (state && next.roundId === state.roundId && next.seq === state.seq + 1) {
           const shot = next.shots[next.seq - 1]
-          feedback = {shot, at: start}
+          feedback = {shot, at: start, landed: false}
           pad.disabled = true
-          note.textContent =
-            (shot.role === ctx.role ? '你' : '对方') +
-            (shot.points ? '套中，得 ' + shot.points + ' 分' : '未套中，得 0 分')
-          ctx.audio.play(shot.points ? 'correct' : 'wall')
-          ctx.haptics.buzz(12)
+          note.textContent = shot.role === ctx.role ? '你投出了木环' : '对方投出了木环'
+          ctx.audio.play('cast')
+        } else {
+          feedback = null
         }
       }
       state = next
-      const target = Math.min(4, Math.floor(next.seq / 2))
       hud.setPlayers()
-      hud.setRoleScores(next.score)
-      hud.setLabel(target + 1 + '/5 · ' + TARGETS[target].name)
-      hud.setTurn(
-        next.winner ? '本局结束' : roleAt(next.seq) === ctx.role ? '你来投' : '对方投环',
-        roleAt(next.seq) === ctx.role
-      )
+      if (!feedback || feedback.landed) hud.setRoleScores(next.score)
+      updateHud()
     },
     onAction: input.receive,
     destroy() {
       input.destroy()
       loop.destroy()
+      lane.destroy()
       countdown.destroy()
       hud.destroy()
       ctx.setBot(null)

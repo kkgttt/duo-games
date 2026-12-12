@@ -1,7 +1,7 @@
-import {MAX_ANGLE, TARGETS} from './logic.js'
+import {MAX_ANGLE, courseFor} from './logic.js'
 
 export function botShot(state, level = 'normal', random = Math.random) {
-  const target = TARGETS[Math.floor(state.seq / 2)]
+  const target = courseFor(state.variant).targets[Math.floor(state.seq / 2)]
   const spread = level === 'hard' ? 0.12 : 0.26
   const noise = () => (random() * 2 - 1) * spread
   return {

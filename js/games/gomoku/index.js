@@ -1,7 +1,7 @@
-import {createState, applyMove, canUndo, applyUndo, stoneOf, SIZE, EMPTY, BLACK} from './logic.js'
+import {createState, applyMove, canUndo, applyUndo, stoneOf, forbiddenReason, SIZE, EMPTY, BLACK} from './logic.js'
 import {createBoardView} from './view.js'
 import {createGomokuBot} from './bot.js'
-import {createHud, createCountdown, createLoop, burstAt, fitBox} from '../../core/gamekit.js'
+import {createHud, createCountdown, createLoop, fitBox} from '../../core/gamekit.js'
 import {el, toast} from '../../core/ui.js'
 
 export function createInitial(ctx) {
@@ -19,7 +19,7 @@ export function mount(container, ctx) {
   const controls = el('div', {class: 'controls'}, undoBtn)
   container.append(hud.node, wrap, controls)
 
-  const view = createBoardView(canvas)
+  const view = createBoardView(canvas, ctx.fx)
   // 棋盘按舞台实际宽高取小的一边，矮屏（横屏手机、桌面窗口）下不压住比分条
   const releaseSizing = fitBox(board, {ratio: 1, onResize: () => view.draw()})
   // 房间里有人机时：它占客人座位，轮到自己会想一下再落子
@@ -28,6 +28,7 @@ export function mount(container, ctx) {
   const countdown = createCountdown(ctx, wrap)
   let state = null
   let finished = false
+  let pendingTimer = 0
 
   const myTurn = () => Boolean(state && !state.winner && ctx.live() && state.turn === ctx.role)
 
@@ -105,7 +106,7 @@ export function mount(container, ctx) {
   }
 
   function onPointerDown(event) {
-    if (!myTurn()) return
+    if (!myTurn() || pendingTimer) return
     const cell = view.cellFromEvent(event)
     if (!cell) return
     const [r, c] = cell
@@ -113,7 +114,13 @@ export function mount(container, ctx) {
     if (ctx.isHost) {
       commitMove(ctx.role, r, c)
     } else {
+      const reason = forbiddenReason(state.board, r, c, stoneOf(ctx.role, state.first))
+      if (reason) return toast(reason, 'bad')
       view.setPending([r, c])
+      pendingTimer = setTimeout(() => {
+        pendingTimer = 0
+        view.setPending(null)
+      }, 900)
       ctx.send('move', {r, c})
     }
   }
@@ -147,16 +154,16 @@ export function mount(container, ctx) {
       if (!next || next.t !== 'gomoku') return
       state = next
       view.setState(next)
+      clearTimeout(pendingTimer)
+      pendingTimer = 0
       view.setPending(null)
-      if (!prev || prev.moves !== next.moves) {
-        if (next.lastMove) {
-          view.animate(next.lastMove)
-          ctx.audio.play('place')
-          ctx.haptics.buzz(10)
-          const [x, y] = view.cellCenter(next.lastMove[0], next.lastMove[1])
-          const dpr = canvas.width / (canvas.getBoundingClientRect().width || 1)
-          burstAt(ctx, canvas, x * dpr, y * dpr, '#2fdcff')
-        }
+      if (next.lastMove && prev?.moves + 1 === next.moves && !document.hidden) {
+        view.animate(next.lastMove)
+        ctx.audio.play('place')
+        ctx.haptics.buzz(10)
+        const [x, y] = view.cellCenter(...next.lastMove)
+        const rect = canvas.getBoundingClientRect()
+        ctx.fx.burst(rect.left + x, rect.top + y, '#ad6732', 5, 'wood')
       }
       if (next.winner && !finished) {
         finished = true
@@ -191,6 +198,7 @@ export function mount(container, ctx) {
     },
 
     destroy() {
+      clearTimeout(pendingTimer)
       loop.destroy()
       countdown.destroy()
       hud.destroy()

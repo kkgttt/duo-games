@@ -130,3 +130,58 @@ test('退出时正在建立的信令连接会关闭', async () => {
   assert.equal(await switching, false)
   assert.equal(closed, true)
 })
+
+test('联机握手期间不重建连接，窗口结束后仍可重试', async t => {
+  useFreshNetwork(t)
+  const guest = await Session.join({roomId: 'checking~host'})
+  try {
+    guest.joinedAt = Date.now() - 22000
+    guest.net.isNegotiating = true
+    const switcher = t.mock.method(guest, 'switchStrategy', async () => {})
+    guest.tickStrategy()
+    guest.onError({code: 'relay-failed'})
+    assert.equal(guest.error, null)
+    assert.equal(switcher.mock.callCount(), 0)
+    assert.equal(guest.needsJoinRetry, false)
+    guest.net.isNegotiating = false
+    assert.equal(guest.needsJoinRetry, true)
+  } finally { await guest.leave() }
+})
+
+test('房主选场地，重赛轮换，旧客户端只取基础场地和三张星图', async t => {
+  useFreshNetwork(t)
+  const host = await Session.host({roomId: 'versions~host', game: 'rings'})
+  const profile = {guest: {ready: true, contentVersion: 2}}
+  host.net.profile.getAll = () => profile
+  host.net.users = {guest: {}}
+  t.mock.method(host, 'loadGame', async () => ({createInitial: () => ({})}))
+  try {
+    await host.setVariant(1)
+    await host.setVariant(5)
+    assert.equal(host.state.variant, 1)
+    assert.ok(await host.start())
+    assert.equal(host.state.variant, 1)
+    await host.endRound('host')
+    await host.confirmRematch()
+    assert.equal(host.state.variant, 2)
+    delete profile.guest.contentVersion
+    assert.ok(await host.start())
+    assert.equal(host.state.contentVersion, 1)
+    assert.equal(host.state.variant, 0)
+    await host.endRound('draw')
+    await host.confirmRematch()
+    await host.changeGame('starbridge')
+    await host.net.roomState.set(p => ({...p, coopLevel: 8}))
+    assert.ok(await host.start())
+    assert.equal(host.state.coopLevel, 2)
+    await host.endRound('team-win')
+    await host.confirmRematch()
+    assert.equal(host.state.coopLevel, 0)
+    profile.guest.contentVersion = 2
+    await host.net.roomState.set(p => ({...p, coopLevel: 2}))
+    assert.ok(await host.start())
+    await host.endRound('team-win')
+    await host.confirmRematch()
+    assert.equal(host.state.coopLevel, 3)
+  } finally { await host.leave() }
+})

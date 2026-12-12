@@ -1,7 +1,7 @@
-import {createSim, setPaddle, step, snapshotOf, clampPaddle, TABLE, WIN_SCORE, STEP} from './logic.js'
+import {createSim, setPaddle, step, snapshotOf, scorerOf, clampPaddle, TABLE, WIN_SCORE, STEP} from './logic.js'
 import {createHockeyView} from './view.js'
 import {createHockeyBot} from './bot.js'
-import {createHud, createCountdown, createLoop, burstAt, fitBox} from '../../core/gamekit.js'
+import {createHud, createCountdown, createLoop, fitBox} from '../../core/gamekit.js'
 import {el} from '../../core/ui.js'
 
 export function createInitial() {
@@ -14,7 +14,7 @@ export function mount(container, ctx) {
   const wrap = el('div', {class: 'stage'}, el('div', {class: 'hockey-wrap'}, canvas))
   container.append(hud.node, wrap)
   const countdown = createCountdown(ctx, wrap)
-  const view = createHockeyView(canvas, {rotated: !ctx.isHost})
+  const view = createHockeyView(canvas, {rotated: !ctx.isHost, fx: ctx.fx})
   // 球台按舞台实际宽高取小的一边，矮屏（横屏手机、桌面窗口）下不压住比分条
   const fit = fitBox(wrap.firstChild, {ratio: 1.7})
 
@@ -40,10 +40,12 @@ export function mount(container, ctx) {
   let ended = false
   let acc = 0
   let stepCount = 0
-  let lastScore = {host: 0, guest: 0}
+  let lastScore = null
+  let impact = null
+  let impactAt = -Infinity
   let bannerTimer = 0
 
-  const banner = el('div', {class: 'banner', hidden: true})
+  const banner = el('div', {class: 'banner', role: 'status', hidden: true})
   wrap.append(banner)
 
   function showBanner(text, good) {
@@ -57,38 +59,38 @@ export function mount(container, ctx) {
     bannerTimer = setTimeout(() => (banner.hidden = true), 1000)
   }
 
-  function updateHud() {
+  function updateHud(score = ctx.state()?.score || {host: 0, guest: 0}) {
     const room = ctx.room()
-    const score = ctx.state()?.score || {host: 0, guest: 0}
     hud.setPlayers()
     hud.setLabel(room ? `第 ${room.round} 局 · 先得 ${WIN_SCORE} 分` : '')
     hud.setScore(score[myRole], score[theirRole])
     hud.setTurn(myRole === 'host' ? '你是蓝方' : '你是橙方', true)
   }
 
-  function burstPuck(color) {
-    if (!metrics) return
-    const puck = render().puck
-    const [vx, vy] = view.toView(puck.x, puck.y)
-    const dpr = canvas.width / (canvas.getBoundingClientRect().width || 1)
-    burstAt(ctx, canvas, (metrics.ox + vx * metrics.scale) * dpr, (metrics.oy + vy * metrics.scale) * dpr, color)
+  function burst(x, y, color, count, kind) {
+    if (!metrics || !ctx.fx || ctx.fx.reduced) return
+    const rect = canvas.getBoundingClientRect()
+    const [vx, vy] = view.toView(x, y)
+    ctx.fx.burst(rect.left + metrics.ox + vx * metrics.scale, rect.top + metrics.oy + vy * metrics.scale, color, count, kind)
+  }
+
+  function playImpact(type, x, y) {
+    const now = performance.now()
+    if (now - impactAt < 65 || ended) return
+    impactAt = now
+    if (ctx.isHost) impact = [type, Math.round(x), Math.round(y)]
+    ctx.audio.play(type)
+    if (type === 'hit') ctx.haptics.buzz(9)
+    burst(x, y, type === 'hit' ? '#ea7831' : '#388e9b', type === 'hit' ? 7 : 4, 'spark')
   }
 
   function handleEvents(events) {
     for (const event of events) {
-      if (event === 'hit') {
-        ctx.audio.play('hit')
-        ctx.haptics.buzz(8)
-        burstPuck('#ffffff')
-      } else if (event === 'wall') {
-        ctx.audio.play('wall')
+      if (event === 'hit' || event === 'wall') {
+        playImpact(event, sim.puck.x, sim.puck.y)
       } else if (event.startsWith('goal:')) {
         const scorer = event.slice(5)
-        ctx.audio.play('goal')
-        ctx.haptics.buzz([30, 30, 60])
-        const mine = scorer === myRole
-        showBanner(mine ? '进球！' : '丢球了', mine)
-        burstPuck(mine ? '#45e3a0' : '#ff6b7a')
+        impact = null
         const score = {host: sim.score.host, guest: sim.score.guest}
         const winner = score[scorer] >= WIN_SCORE ? scorer : null
         ctx.setState({t: 'airhockey', score, winner})
@@ -139,16 +141,18 @@ export function mount(container, ctx) {
   }
 
   function onPointerDown(event) {
+    if (!event.isPrimary || ended) return
     pressed = true
     canvas.setPointerCapture?.(event.pointerId)
     applyPointer(event)
   }
 
   function onPointerMove(event) {
-    if (event.pointerType === 'mouse' || pressed) applyPointer(event)
+    if (event.isPrimary && (event.pointerType === 'mouse' || pressed)) applyPointer(event)
   }
 
-  function onPointerUp() {
+  function onPointerUp(event) {
+    if (!event.isPrimary) return
     pressed = false
   }
 
@@ -167,28 +171,35 @@ export function mount(container, ctx) {
         acc -= STEP
         if (peerPaddle) setPaddle(sim, 'guest', peerPaddle.x, peerPaddle.y)
         handleEvents(step(sim, STEP))
-        if (++stepCount % 2 === 0) ctx.send('puck', snapshotOf(sim))
+        // 偶发的碰撞点搭载在原有快照上，保持原来的发送频率。
+        if (++stepCount % 2 === 0) {
+          const snapshot = snapshotOf(sim)
+          if (impact) snapshot.impact = impact
+          ctx.send('puck', snapshot)
+          impact = null
+        }
       }
     }
-    if (bot) bot.update(dt / 1000)
-    metrics = view.draw(render())
-    updateHud()
+    if (bot && !ended) bot.update(dt / 1000)
+    metrics = view.draw(render(), pressed)
   })
   loop.start()
 
   return {
     onState(next) {
-      if (!next?.score) return
-      const mine = next.score[myRole]
-      const before = lastScore[myRole]
-      if (!ctx.isHost && mine !== before) {
-        const scored = mine > before
+      if (next?.t !== 'airhockey' || !next.score) return
+      const scorer = scorerOf(lastScore, next.score)
+      if (scorer) {
+        const mine = scorer === myRole
         ctx.audio.play('goal')
         ctx.haptics.buzz([30, 30, 60])
-        showBanner(scored ? '进球！' : '丢球了', scored)
+        showBanner(mine ? '进球！' : '丢球了', mine)
+        const [x, y] = view.goal(scorer)
+        burst(x, y, mine ? '#279661' : '#db5739', 14, 'star')
       }
+      if (next.winner) ended = true
       lastScore = {...next.score}
-      updateHud()
+      updateHud(lastScore)
     },
 
     onPhase() {
@@ -197,6 +208,10 @@ export function mount(container, ctx) {
 
     onAction(name, data) {
       if (name === 'puck' && !ctx.isHost && data) {
+        if (Array.isArray(data.impact)) {
+          const [type, x, y] = data.impact
+          if ((type === 'wall' || type === 'hit') && Number.isFinite(x) && Number.isFinite(y)) playImpact(type, x, y)
+        }
         latest = {x: data.x, y: data.y, vx: data.vx, vy: data.vy, p: data.p, at: performance.now()}
       }
     },

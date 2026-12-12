@@ -91,6 +91,8 @@ export class NetRoom {
     this.self = null
     this.room = null
     this.closed = false
+    this.handshakeUntil = 0
+    this.attempt = 0
     this.actions = {}
     this.handlers = new Map(ACTION_NAMES.map((name) => [name, new Set()]))
     this.listeners = new Set()
@@ -131,6 +133,23 @@ export class NetRoom {
       // 多连几个公共中继：单个中继经常连不上
       relayConfig: {redundancy: 8, warnOnRelayFailure: false}
     }
+    // 收到远端描述后，给 ICE 与数据通道留出一个完整的握手窗口。
+    // 创建本地候选连接并不代表已有对端，不能因此停止寻找房主。
+    const owner = this
+    const attempt = ++this.attempt
+    this.handshakeUntil = 0
+    if (typeof RTCPeerConnection === 'function') {
+      config.rtcPolyfill = function RoomPeer(options) {
+        const pc = new RTCPeerConnection(options)
+        const observe = () => {
+          if (!pc.remoteDescription || pc.signalingState === 'closed') return
+          pc.removeEventListener('signalingstatechange', observe)
+          if (owner.attempt === attempt && !owner.isNegotiating) owner.handshakeUntil = Date.now() + 16000
+        }
+        pc.addEventListener('signalingstatechange', observe)
+        return pc
+      }
+    }
     if (window.__duoPreviewRelay) {
       const protocol = location.protocol === 'https:' ? 'wss:' : 'ws:'
       config.relayConfig.urls = [protocol + '//' + location.host + '/__preview/signal']
@@ -148,6 +167,10 @@ export class NetRoom {
     return mode === 'host'
       ? join({...config, use: [roles({selfAsAdmin: true})]}, roomId)
       : join({...config, use: [roles()]}, roomId)
+  }
+
+  get isNegotiating() {
+    return Date.now() < this.handshakeUntil
   }
 
   async settle() {

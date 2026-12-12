@@ -93,8 +93,9 @@ export function buzz(state, role, now, rng = Math.random) {
 
   const next = {...state, score: {...state.score}, seq: state.seq + 1, lastAt: now}
   if (!isGo(state, now)) {
-    next.score[role] = Math.max(0, next.score[role] - 1)
-    next.last = {role, early: true, ms: Math.round(now - state.goAt)}
+    const deducted = next.score[role] > 0
+    if (deducted) next.score[role]--
+    next.last = {role, early: true, deducted, ms: Math.round(now - state.goAt)}
     next.phase = 'wait'
     next.kind = pickKind(rng)
     next.goAt = now + waitMs(rng)

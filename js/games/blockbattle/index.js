@@ -1,5 +1,6 @@
 import {
   createGame,
+  ROWS,
   move,
   rotate,
   softDrop,
@@ -28,6 +29,7 @@ export function mount(container, ctx) {
 
   const linesBox = el('b', null, '0')
   const garbageBox = el('b', null, '0')
+  const warning = el('div', {class: 'mini-box blocks__attack', role: 'status'}, '待抵消', garbageBox)
   const mainWrap = el('div', {class: 'blocks__main'}, mainCanvas)
   const side = el(
     'div',
@@ -35,7 +37,7 @@ export function mount(container, ctx) {
     el('div', {class: 'mini-box'}, '对手', el('div', {class: 'mini-board'}, miniCanvas)),
     el('div', {class: 'mini-box'}, '下一个', nextBox),
     el('div', {class: 'mini-box'}, '消行', linesBox),
-    el('div', {class: 'mini-box'}, '待处理垃圾', garbageBox)
+    warning
   )
   const stage = el('div', {class: 'stage'}, el('div', {class: 'blocks'}, mainWrap, side))
 
@@ -62,6 +64,8 @@ export function mount(container, ctx) {
     const room = stage.clientHeight
     if (!room || !miniBoard) return
     side.style.width = ''
+    side.classList.toggle('is-compact', room < 368 && stage.clientWidth > 300)
+    if (side.classList.contains('is-compact')) return
     const full = side.offsetHeight
     if (full <= room) return
     const boardH = miniBoard.offsetHeight
@@ -71,9 +75,15 @@ export function mount(container, ctx) {
     const nextBoardW = Math.max(48, (room - rest) * (boardW / boardH))
     side.style.width = Math.floor(nextBoardW + (side.offsetWidth - boardW)) + 'px'
   }
+  let redrawMain = true
+  let redrawSide = true
   const fit = fitBox(mainWrap, {
     ratio: 2,
     box: stage,
+    onResize: () => {
+      redrawMain = true
+      redrawSide = true
+    },
     reserve: () => {
       fitSide()
       return side.offsetWidth + 12
@@ -92,9 +102,15 @@ export function mount(container, ctx) {
   let ended = false
   let acc = 0
   let lastSnapshot = 0
+  let lastBoard = ''
+  let comboTimer = 0
+  let comboText = ''
 
   const offPeer = boardState.onChange((value, meta) => {
-    if (meta.userId === ctx.otherId) peer = parseSnapshot(value)
+    if (meta.userId === ctx.otherId) {
+      peer = parseSnapshot(value)
+      redrawSide = true
+    }
   })
   peer = parseSnapshot(boardState.get(ctx.otherId))
 
@@ -103,9 +119,13 @@ export function mount(container, ctx) {
     hud.setPlayers()
     hud.setLabel(room ? `第 ${room.round} 局` : '')
     hud.setRoleScores(room?.scores)
-    hud.setTurn(state.over ? '你输了' : '消行攻击对手', !state.over)
-    linesBox.textContent = String(state.lines)
-    garbageBox.textContent = String(state.garbage)
+    const danger = state.garbage > 0
+    const hint = danger ? '落地前消行抵消' : comboText || '消行攻击对手'
+    hud.setTurn(state.over ? '方块到顶' : hint, !danger && !state.over)
+    warning.classList.toggle('is-active', danger)
+    if (linesBox.textContent !== String(state.lines)) linesBox.textContent = String(state.lines)
+    const count = danger ? '+' + state.garbage + ' 行' : '0'
+    if (garbageBox.textContent !== count) garbageBox.textContent = count
   }
 
   function finish(winnerRole, note) {
@@ -114,34 +134,53 @@ export function mount(container, ctx) {
     if (ctx.isHost) {
       ctx.setState({t: 'blockbattle', winner: winnerRole}).catch(() => {})
       ctx.endRound(winnerRole, note)
-    } else if (winnerRole === 'guest') {
+    } else if (winnerRole === 'host') {
       ctx.send('topout', {})
       toast('你的方块顶到了顶', 'bad')
     }
   }
 
   function afterLock(result) {
-    if (result.cleared) {
-      ctx.audio.play('clear')
-      ctx.haptics.buzz(18)
-      if (result.sent > 0) ctx.send('garbage', {lines: result.sent})
+    ctx.audio.play(result.cleared ? 'clear' : 'drop')
+    ctx.haptics.buzz(result.cleared ? 18 : 6)
+    if (!ctx.fx?.reduced) {
+      mainCanvas.animate?.([
+        {transform: 'translateY(0)'}, {transform: 'translateY(2px)'}, {transform: 'translateY(0)'}
+      ], {duration: 135, easing: 'ease-out'})
     }
-    if (result.over) finish('guest', '你的方块顶到了顶')
+    clearTimeout(comboTimer)
+    comboText = ''
+    if (result.cleared) {
+      comboText = state.combo > 1 ? state.combo + ' 连消！' : '消掉 ' + result.cleared + ' 行'
+      if (result.sent > 0) ctx.send('garbage', {lines: result.sent})
+      comboTimer = setTimeout(() => {
+        comboText = ''
+        updateHud()
+      }, 1200)
+      if (ctx.fx && !ctx.fx.reduced) {
+        const rect = mainCanvas.getBoundingClientRect()
+        for (const row of result.rows) {
+          const y = rect.top + (row + 0.5) * rect.height / ROWS
+          ctx.fx.burst(rect.left + rect.width * 0.32, y, '#209970', 4, 'paper')
+          ctx.fx.burst(rect.left + rect.width * 0.68, y, '#e89131', 4, 'paper')
+        }
+      }
+    }
+    updateHud()
+    if (result.over) finish(ctx.isHost ? 'guest' : 'host', '方块到顶')
   }
 
   function act(fn, sound) {
     if (ended || state.over || !ctx.live()) return
-    const before = state.cur ? `${state.cur.x},${state.cur.y},${state.cur.rot}` : ''
     const result = fn()
-    if (result && typeof result === 'object' && 'cleared' in result) {
-      ctx.audio.play('drop')
+    if (!result) return
+    redrawMain = true
+    if (result.locked) {
+      acc = 0
       afterLock(result)
-    } else if (result) {
-      ctx.audio.play(sound)
     } else {
-      void before
+      ctx.audio.play(sound)
     }
-    updateHud()
   }
 
   function onKey(event) {
@@ -161,31 +200,42 @@ export function mount(container, ctx) {
 
   const loop = createLoop((dt) => {
     countdown.update()
-    bot?.update(dt)
+    if (!ended) bot?.update(dt)
     if (!ended && !state.over && ctx.live()) {
       acc += dt
       const interval = gravityMs(state.level)
       while (acc >= interval && !state.over) {
         acc -= interval
         const result = tick(state)
-        if (result.cleared || result.over) afterLock(result)
+        redrawMain = true
+        if (result.locked) afterLock(result)
       }
     }
-    renderBoard(mainCanvas, state)
-    renderPiece(nextCanvas, state.next)
-    renderBoard(miniCanvas, peer, {ghost: false})
-    updateHud()
+    if (redrawMain) {
+      redrawMain = false
+      renderBoard(mainCanvas, state)
+      renderPiece(nextCanvas, state.next)
+    }
+    if (redrawSide) {
+      redrawSide = false
+      renderBoard(miniCanvas, peer, {ghost: false})
+    }
 
     const now = performance.now()
     if (now - lastSnapshot > 110) {
       lastSnapshot = now
-      boardState.set(serialize(state)).catch(() => {})
+      const snapshot = serialize(state)
+      if (lastBoard !== snapshot) {
+        lastBoard = snapshot
+        boardState.set(snapshot).catch(() => { lastBoard = '' })
+      }
     }
   })
   loop.start()
 
   return {
-    onState() {
+    onState(next) {
+      if (next?.t === 'blockbattle' && next.winner) ended = true
       updateHud()
     },
     onPhase() {
@@ -198,12 +248,14 @@ export function mount(container, ctx) {
         addGarbage(state, lines)
         ctx.audio.play('garbage')
         ctx.haptics.buzz([20, 30, 20])
-        toast(`收到 ${lines} 行垃圾`, 'bad')
+        updateHud()
+        if (!ctx.fx?.reduced) ctx.fx?.shake?.(warning)
       } else if (name === 'topout' && ctx.isHost) {
         if (from === ctx.otherId) finish('host', '对手的方块顶到了顶')
       }
     },
     destroy() {
+      clearTimeout(comboTimer)
       loop.destroy()
       countdown.destroy()
       hud.destroy()

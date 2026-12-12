@@ -77,7 +77,7 @@ export const COLORS = {
   garbage: 8
 }
 
-export const PALETTE = [null, '#2fdcff', '#ffcb5c', '#b98cff', '#45e3a0', '#ff7bb0', '#7b88ff', '#ffa26b', '#6a769c']
+export const PALETTE = [null, '#57bace', '#f6c344', '#a78ada', '#6bc28f', '#e96860', '#688ad6', '#f99451', '#89918b']
 
 export function mulberry32(seed) {
   let a = seed >>> 0
@@ -97,6 +97,7 @@ export function createGame(seed = 1) {
     bag: [],
     rng: mulberry32(seed),
     lines: 0,
+    combo: 0,
     score: 0,
     level: 1,
     garbage: 0,
@@ -188,10 +189,10 @@ export function hardDrop(state) {
 
 export function clearLines(board) {
   const kept = []
-  let cleared = 0
+  const rows = []
   for (let r = 0; r < ROWS; r++) {
     const row = board.slice(r * COLS, (r + 1) * COLS)
-    if (row.every((v) => v !== 0)) cleared++
+    if (row.every((v) => v !== 0)) rows.push(r)
     else kept.push(row)
   }
   const next = new Array(COLS * ROWS).fill(0)
@@ -199,7 +200,7 @@ export function clearLines(board) {
   kept.forEach((row, i) => {
     for (let c = 0; c < COLS; c++) next[offset + i * COLS + c] = row[c]
   })
-  return {board: next, cleared}
+  return {board: next, cleared: rows.length, rows}
 }
 
 /** 消行 → 送给对手的垃圾行数 */
@@ -211,6 +212,8 @@ export function garbageFromCleared(cleared) {
 export function insertGarbage(state, lines) {
   const n = Math.min(lines, ROWS)
   if (n <= 0) return
+  // 超出顶部的旧方块不能无声消失。
+  if (state.board.slice(0, n * COLS).some(Boolean)) state.over = true
   const out = new Array(COLS * ROWS).fill(0)
   const keep = (ROWS - n) * COLS
   for (let i = 0; i < keep; i++) out[i] = state.board[n * COLS + i]
@@ -227,13 +230,16 @@ export function addGarbage(state, lines) {
   state.garbage += Math.max(0, lines | 0)
 }
 
-/** 锁定当前方块并结算；返回 {cleared, sent, over} */
+/** 锁定后返回消掉的原始行号，供两种落地方式共用。 */
 export function lock(state) {
   for (const [x, y] of cellsOf(state.cur)) {
     if (y >= 0 && y < ROWS) state.board[y * COLS + x] = COLORS[state.cur.type]
   }
-  const {board, cleared} = clearLines(state.board)
+  // 已经落定的砖属于棋盘，插入攻击行时不能再拿它做移动中的碰撞检测。
+  state.cur = null
+  const {board, cleared, rows} = clearLines(state.board)
   state.board = board
+  state.combo = cleared ? state.combo + 1 : 0
   let sent = 0
   if (cleared) {
     state.lines += cleared
@@ -249,7 +255,7 @@ export function lock(state) {
     insertGarbage(state, pending)
   }
   const alive = state.over ? false : spawn(state)
-  return {cleared, sent, over: !alive}
+  return {locked: true, cleared, rows, sent, over: !alive}
 }
 
 /** 重力下落一格；到底则锁定 */
@@ -273,7 +279,7 @@ export function parseSnapshot(text) {
   const board = Array.from(boardText, (ch) => Number(ch) || 0)
   let cur = null
   if (curText && curText !== '-') {
-    const match = /^([IOTZJL])(\d)(-?\d+),(-?\d+)$/.exec(curText)
+    const match = /^([IOTSZJL])([0-3])(-?\d+),(-?\d+)$/.exec(curText)
     if (match) cur = {type: match[1], rot: Number(match[2]), x: Number(match[3]), y: Number(match[4])}
   }
   return {board, cur, next: next && next !== '-' ? next : null, lines: Number(lines) || 0, garbage: Number(garbage) || 0, over: over === '1'}

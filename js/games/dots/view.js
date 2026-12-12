@@ -2,12 +2,17 @@ import {EMPTY, BLACK, stoneOf} from './logic.js'
 import {fitCanvas} from '../../core/gamekit.js'
 
 // 点格棋绘制（Canvas 2D）。只负责画，不负责规则。
-const BLACK_LINE = '#7f8cf5'
-const WHITE_LINE = '#eef2ff'
-const DOT_COLOR = 'rgba(226, 234, 255, .82)'
-const LAST_COLOR = '#2fdcff'
+const BLACK_LINE = '#116756'
+const WHITE_LINE = '#c85332'
+const DOT_COLOR = '#203f37'
 
-export function createDotsView(canvas) {
+export function strokeProgress(elapsed) {
+  const edge = Math.min(1, Math.max(0, elapsed / 135))
+  const fill = Math.min(1, Math.max(0, (elapsed - 96) / 200))
+  return {edge, fill: 1 - (1 - fill) ** 3}
+}
+
+export function createDotsView(canvas, fx = {}) {
   let state = null
   let pending = null
   let hover = null
@@ -44,79 +49,70 @@ export function createDotsView(canvas) {
     return [a, b]
   }
 
-  function roundRect(ctx, x, y, w, h, radius) {
-    ctx.beginPath()
-    ctx.moveTo(x + radius, y)
-    ctx.arcTo(x + w, y, x + w, y + h, radius)
-    ctx.arcTo(x + w, y + h, x, y + h, radius)
-    ctx.arcTo(x, y + h, x, y, radius)
-    ctx.arcTo(x, y, x + w, y, radius)
-    ctx.closePath()
-  }
-
-  /** 格子涂色（黑方靛蓝、白方亮白） */
-  function drawBox(ctx, br, bc, owner, scale = 1, alpha = 1) {
-    const cell = metrics.cell
-    const x = metrics.ox + bc * cell
-    const y = metrics.oy + br * cell
-    const size = cell * scale
-    const off = (cell - size) / 2
+  function drawBox(ctx, r, c, owner, fill) {
+    if (!fill) return
+    const {cell} = metrics
+    const [x, y] = pointAt(r, c)
+    const dark = owner === BLACK
     ctx.save()
-    ctx.globalAlpha = alpha
-    const grad =
-      owner === BLACK
-        ? ctx.createLinearGradient(x, y, x + size, y + size)
-        : ctx.createLinearGradient(x + size, y, x, y + size)
-    if (owner === BLACK) {
-      grad.addColorStop(0, '#5d6bd2')
-      grad.addColorStop(1, '#1b2350')
-    } else {
-      grad.addColorStop(0, '#ffffff')
-      grad.addColorStop(1, '#c3cdf7')
-    }
-    ctx.shadowColor = 'rgba(0,0,0,.45)'
-    ctx.shadowBlur = cell * 0.3
-    ctx.shadowOffsetY = cell * 0.08
-    roundRect(ctx, x + off, y + off, size, size, cell * 0.18)
-    ctx.fillStyle = grad
-    ctx.fill()
-    ctx.shadowColor = 'transparent'
-    ctx.shadowBlur = 0
-    ctx.shadowOffsetY = 0
-    ctx.strokeStyle = owner === BLACK ? 'rgba(190,200,255,.45)' : 'rgba(255,255,255,.85)'
-    ctx.lineWidth = Math.max(1, cell * 0.035)
-    ctx.stroke()
-    // 格子正中的小圆点，标出这一格归谁
-    const cx = x + cell / 2
-    const cy = y + cell / 2
-    ctx.fillStyle = owner === BLACK ? 'rgba(226,234,255,.9)' : '#5d6bd2'
-    ctx.beginPath()
-    ctx.arc(cx, cy, cell * 0.11, 0, Math.PI * 2)
-    ctx.fill()
-    ctx.restore()
-  }
-
-  /** 画一条已经连上的边 */
-  function drawEdge(ctx, type, r, c, owner, width = 1, alpha = 1, glow = 0) {
-    const [a, b] = edgePoints(type, r, c)
-    const cell = metrics.cell
-    ctx.save()
-    ctx.globalAlpha = alpha
+    ctx.translate(x + cell / 2, y + cell / 2)
+    ctx.scale(cell * fill, cell * fill)
+    ctx.fillStyle = dark ? '#b4dfc9' : '#ffceaf'
+    ctx.fillRect(-0.5, -0.5, 1, 1)
+    ctx.strokeStyle = dark ? BLACK_LINE : WHITE_LINE
     ctx.lineCap = 'round'
-    ctx.lineWidth = Math.max(2, cell * 0.11 * width)
-    if (glow) {
-      ctx.shadowColor = LAST_COLOR
-      ctx.shadowBlur = cell * glow
-    }
-    ctx.strokeStyle = owner === BLACK ? BLACK_LINE : WHITE_LINE
+    ctx.globalAlpha = 0.13
+    ctx.lineWidth = 0.035
     ctx.beginPath()
-    ctx.moveTo(a[0], a[1])
-    ctx.lineTo(b[0], b[1])
+    for (let i = 1; i <= 12; i++) {
+      const start = i / 13 - 0.5
+      ctx.moveTo(start, -0.49)
+      ctx.lineTo(-0.49, start)
+      ctx.moveTo(0.49, -start)
+      ctx.lineTo(-start, 0.49)
+    }
+    ctx.stroke()
+    // 加上圈、叉符号，即使分不清红绿也能认出自己的格子。
+    ctx.globalAlpha = 0.9
+    ctx.lineWidth = 0.065
+    ctx.beginPath()
+    if (dark) ctx.arc(0, 0, 0.19, 0, Math.PI * 2)
+    else {
+      ctx.moveTo(-0.15, -0.18)
+      ctx.lineTo(0.15, 0.16)
+      ctx.moveTo(0.16, -0.17)
+      ctx.lineTo(-0.16, 0.17)
+    }
     ctx.stroke()
     ctx.restore()
   }
 
-  /** 预览（悬停 / 客人待确认的那条边） */
+  function drawEdge(ctx, type, r, c, owner, isLast, progress) {
+    const [x, y] = pointAt(r, c)
+    const {cell} = metrics
+    ctx.save()
+    ctx.translate(x, y)
+    if (type === 'v') ctx.rotate(Math.PI / 2)
+    const span = cell * (isLast ? progress : 1)
+    const ink = owner === BLACK ? BLACK_LINE : WHITE_LINE
+    const bend = (r + c) % 2 ? 1 : -1
+    ctx.lineCap = 'round'
+    const stroke = (color, width, offset) => {
+      ctx.strokeStyle = color
+      ctx.lineWidth = Math.max(0.7, width * cell)
+      ctx.beginPath()
+      ctx.moveTo(0, offset * cell)
+      ctx.quadraticCurveTo(span * 0.54, (offset + bend * 0.025) * cell, span, offset * cell)
+      ctx.stroke()
+    }
+    if (isLast) stroke('#f5c34a', 0.165, 0)
+    stroke(ink, 0.078, 0)
+    ctx.globalAlpha = 0.65
+    stroke(ink, 0.015, 0.052)
+    stroke(ink, 0.011, -0.046)
+    ctx.restore()
+  }
+
   function drawGhost(ctx, type, r, c, owner, alpha, dashed) {
     const [a, b] = edgePoints(type, r, c)
     const cell = metrics.cell
@@ -140,30 +136,24 @@ export function createDotsView(canvas) {
     const dots = state ? state.dots : 6
     ctx.clearRect(0, 0, w, h)
 
-    // 棋盘底：糖果靛蓝渐变 + 顶部柔光 + 外发光
-    const boardX = ox - cell * 0.85
-    const boardY = oy - cell * 0.85
-    const boardSize = size - cell * 0.7 + cell * 1.7
-    const bg = ctx.createLinearGradient(boardX, boardY, boardX + boardSize, boardY + boardSize)
-    bg.addColorStop(0, '#33439c')
-    bg.addColorStop(1, '#1a2158')
-    ctx.save()
-    ctx.shadowColor = 'rgba(0,0,0,.55)'
-    ctx.shadowBlur = 26
-    roundRect(ctx, boardX, boardY, boardSize, boardSize, cell * 0.9)
-    ctx.fillStyle = bg
-    ctx.fill()
-    ctx.restore()
-    const sheen = ctx.createLinearGradient(0, boardY, 0, boardY + boardSize * 0.5)
-    sheen.addColorStop(0, 'rgba(255,255,255,.16)')
-    sheen.addColorStop(1, 'rgba(255,255,255,0)')
-    ctx.save()
-    roundRect(ctx, boardX, boardY, boardSize, boardSize, cell * 0.9)
-    ctx.clip()
-    ctx.fillStyle = sheen
-    ctx.fillRect(boardX, boardY, boardSize, boardSize * 0.5)
-    ctx.restore()
-
+    const elapsed = anim ? now - anim.start : Infinity
+    if (anim && (fx.reduced || document.hidden || elapsed >= (anim.boxes.length ? 296 : 135))) anim = null
+    const {edge, fill} = strokeProgress(anim ? elapsed : Infinity)
+    ctx.fillStyle = '#fff9e9'
+    ctx.fillRect(0, 0, w, h)
+    ctx.strokeStyle = '#d3e1d5'
+    ctx.lineWidth = 0.8
+    ctx.beginPath()
+    for (let i = -2; i <= 4 * (dots - 1) + 2; i++) {
+      ctx.moveTo(ox + i * cell / 4, 0)
+      ctx.lineTo(ox + i * cell / 4, h)
+      ctx.moveTo(0, oy + i * cell / 4)
+      ctx.lineTo(w, oy + i * cell / 4)
+    }
+    ctx.stroke()
+    ctx.strokeStyle = '#c29859'
+    ctx.lineWidth = size * 0.009
+    ctx.strokeRect(0, 0, w, h)
     if (!state) return
     const boxes = dots - 1
 
@@ -172,59 +162,29 @@ export function createDotsView(canvas) {
       for (let bc = 0; bc < boxes; bc++) {
         const owner = state.boxes[br * boxes + bc]
         if (owner === EMPTY) continue
-        let scale = 1
-        let alpha = 1
-        if (anim && anim.boxes) {
-          for (let i = 0; i < anim.boxes.length; i++) {
-            const box = anim.boxes[i]
-            if (box[0] !== br || box[1] !== bc) continue
-            const t = Math.min(1, (now - anim.start) / 240)
-            scale = 0.55 + 0.45 * (1 - Math.pow(1 - t, 3))
-            alpha = Math.min(1, t * 2)
-          }
-        }
-        drawBox(ctx, br, bc, owner, scale, alpha)
+        const recent = anim?.boxes.some(([r, c]) => r === br && c === bc)
+        drawBox(ctx, br, bc, owner, recent ? fill : 1)
       }
     }
 
-    // 点阵
-    ctx.save()
+    for (const type of ['h', 'v']) {
+      const cols = type === 'h' ? boxes : dots
+      state[type].forEach((owner, index) => {
+        if (owner === EMPTY) return
+        const r = Math.floor(index / cols)
+        const c = index % cols
+        const last = state.lastEdge
+        drawEdge(ctx, type, r, c, owner, last && last.type === type && last.r === r && last.c === c, edge)
+      })
+    }
     ctx.fillStyle = DOT_COLOR
     for (let r = 0; r < dots; r++) {
       for (let c = 0; c < dots; c++) {
         const [x, y] = pointAt(r, c)
         ctx.beginPath()
-        ctx.arc(x, y, Math.max(1.6, cell * 0.07), 0, Math.PI * 2)
+        ctx.arc(x, y, Math.max(2, cell * 0.078), 0, Math.PI * 2)
         ctx.fill()
       }
-    }
-    ctx.restore()
-
-    // 已连的边：按连它的人着色
-    for (let r = 0; r < dots; r++) {
-      for (let c = 0; c < dots - 1; c++) {
-        const owner = state.h[r * (dots - 1) + c]
-        if (owner === EMPTY) continue
-        const isLast = state.lastEdge && state.lastEdge.type === 'h' && state.lastEdge.r === r && state.lastEdge.c === c
-        drawEdge(ctx, 'h', r, c, owner, 1, 1, 0)
-        if (isLast) drawEdge(ctx, 'h', r, c, owner, 1.35, 0.95, 0.5)
-      }
-    }
-    for (let r = 0; r < dots - 1; r++) {
-      for (let c = 0; c < dots; c++) {
-        const owner = state.v[r * dots + c]
-        if (owner === EMPTY) continue
-        const isLast = state.lastEdge && state.lastEdge.type === 'v' && state.lastEdge.r === r && state.lastEdge.c === c
-        drawEdge(ctx, 'v', r, c, owner, 1, 1, 0)
-        if (isLast) drawEdge(ctx, 'v', r, c, owner, 1.35, 0.95, 0.5)
-      }
-    }
-
-    // 上一条边：单独高亮一下
-    if (state.lastEdge) {
-      const last = state.lastEdge
-      const owner = last.type === 'h' ? state.h[last.r * (dots - 1) + last.c] : state.v[last.r * dots + last.c]
-      drawEdge(ctx, last.type, last.r, last.c, owner === EMPTY ? BLACK : owner, 1.5, 0.9, 0.8)
     }
 
     // 悬停 / 待确认的边
@@ -294,20 +254,29 @@ export function createDotsView(canvas) {
       return [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]
     },
     setState(next) {
+      if (state?.moves !== next.moves) {
+        anim = null
+        pending = null
+        hover = null
+      }
       state = next
     },
     setPending(edge) {
+      if (!pending && !edge) return
       pending = edge
+      draw()
     },
     setHover(edge) {
+      if (hover?.r === edge?.r && hover?.c === edge?.c && hover?.type === edge?.type) return
       hover = edge
+      draw()
     },
     animate(edge, completed) {
-      if (!edge) return
-      anim = {edge, boxes: completed || [], start: performance.now()}
+      if (!edge || fx.reduced) return
+      anim = {boxes: completed || [], start: performance.now()}
     },
     isAnimating() {
-      return Boolean(anim && performance.now() - anim.start < 280)
+      return Boolean(anim)
     }
   }
 }
