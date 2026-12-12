@@ -1,0 +1,162 @@
+/* 四座游乐台。底板沿用尺寸自适应，移动端不挤压操作区。 */
+.game[data-game='react'] .stage {
+  border: 3px solid #233e40;
+  border-radius: 24px;
+  background:
+    radial-gradient(circle at 50% 50%, #347176 0, #25565844 63%, transparent 84%),
+    repeating-linear-gradient(104deg, #ffffff06 0 2px, #0000 2px 10px), #163c44;
+  box-shadow: inset 0 0 0 3px #eeac67, inset 0 0 0 6px #31565c, inset 0 0 0 7px #608a84;
+}
+.react-meter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  width: min(92%, 364px);
+  padding: 10px 12px;
+  color: #f4daa6;
+  border: 2px solid #977a4e;
+  border-radius: 14px;
+  background: repeating-linear-gradient(#071d27 0 2px,#102930 2px 4px);
+  box-shadow: 0 3px #102f35;
+  font-size: 12px;
+  font-weight: bold;
+}
+.react-meter output {
+  font: bold clamp(14px, 2.8vh, 22px)/1.1 monospace;
+  color: #ffcc7c;
+  text-shadow: 0 0 7px #ffae6080;
+  margin: 0 4px;
+}
+.react-bulbs {display:flex; gap:5px;}
+.react-bulbs i {
+  width: 12px;
+  height: 12px;
+  border-radius: 100%;
+  background: radial-gradient(circle at 36% 30%, #e6eee344 0 15%, #61746e99 26%, #2f4e49 65%);
+  border: 1px solid #8f9b8f66;
+}
+.react-meter[data-signal='go'] i:last-child,
+.react-meter[data-signal='wait'] i:nth-child(2),
+.react-meter[data-signal='stop'] i:first-child {
+  color: #ffe386;
+  background: currentColor;
+  box-shadow: 0 0 9px currentColor;
+}
+.react-meter[data-signal='go'] i:last-child { color: #56ffaa; }
+.react-meter[data-signal='stop'] i:first-child { color: #ff624a; }
+.game .react-box { position: relative; gap: clamp(16px,4vh,28px); }
+.game .react-pad {
+  width: min(67vw, 37vh, 305px);
+  background:
+    radial-gradient(ellipse 46% 20% at 38% 12%, #fffdeebd 0%, #fffae92b 59%, transparent 60%),
+    radial-gradient(circle at 46% 43%, #ffffff35 28%, #fffbf200 56%, #4e2f3933 62%, #fff8c466 69%), var(--lamp);
+  box-shadow: inset 0 0 0 4px #ffedad88, inset 0 0 0 7px var(--rim),
+    0 7px var(--rim), 0 9px #3a352c, 0 11px 0 7px #071f27, 0 12px 0 10px #557c7c, 0 13px 0 11px #133237;
+}
+.game .react-pad.is-tapped {transform:translateY(5px) scale(.976);}
+.game .react-pad.is-go { --lamp: #6cf1a9; --rim: #2aa272; }
+.game .react-pad__lamp { background: #142e33; border: 3px solid #314a46; box-shadow: 0 2px #fff9ce, inset 0 3px 0 #08232b; }
+.game .react-pad__label { text-shadow: 0 2px #fff8d55e; letter-spacing: .04em; }
+.game .react-pad__last {
+  padding: 6px 12px;
+  margin-top: 10px;
+  font-size: 14px;
+  color: #fbebbe;
+  background: #102d35;
+  border: 1px solid #587975;
+  text-align: center;
+}
+.game .react-pad__last.is-fault { color: #ffba8c; }
+@media (max-height: 480px) and (orientation: landscape) {
+  .game .react-box {
+    display: grid;
+    grid-template-columns: 1fr 1.25fr;
+    grid-template-rows: auto auto;
+    gap: 8px 22px;
+    max-width: 94%;
+    width: 536px;
+  }
+  .react-meter { width:100%; align-self: end; justify-content: space-around; padding: 8px 4px; }
+  .react-bulbs { display: none; }
+  .game .react-pad { width:min(43vh, 28vw); justify-self:center; grid-column:1; grid-row:1/3; }
+  .game .react-pad__last { margin-top:0; align-self:start; }
+  .game .react-tip { font-size: 11px; }
+}
+
+/* 极光冰场 */
+.game[data-game='airhockey'] .stage {
+  background:
+    radial-gradient(ellipse at 90% 66%, #69498a77, transparent 52%),
+    radial-gradient(ellipse at 20% 40%, #2dd9ae66, transparent 54%), #112845;
+  border-radius: 22px;
+}
+.game .hockey-wrap { border-radius: 5%; overflow: hidden; box-shadow: 0 0 24px #80ffde3d; }
+.game .hockey-wrap::before { display:none; }
+.arcade-final .hud__timer { color: #bd3a27; font-weight: 900; }
+
+/* 糖果花园 */
+.game .snake-wrap {
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 3px 0 #699675, 0 8px 14px #365c3926;
+}
+.game[data-game='snake'] .stage {
+  background:
+    radial-gradient(ellipse at 15% 10%, #fff8c8a6, transparent 55%),
+    repeating-linear-gradient(50deg, #daf0d071 0 6px, #cce6c26e 6px 12px);
+  border-radius: 12px;
+}
+.game .dpad .pad-btn {
+  border-radius: 14px;
+  background: linear-gradient(#fffdf1, #fcf1d5);
+  color: #295746;
+  border: 1px solid #84a17f;
+  box-shadow: 0 3px #6a916f;
+}
+.game .dpad .pad-btn:active { transform: translateY(2px); box-shadow: 0 1px #6a916f; }
+
+/* 午夜霓虹街 */
+.game[data-game='blockbattle'] .stage {
+  background: linear-gradient(120deg, #0b1a30, #2c2251 48%, #191c38);
+  border-radius: 15px;
+}
+.game[data-game='blockbattle'] .blocks__main canvas {
+  border-radius: 4px;
+  box-shadow: 0 0 8px #69ddff40, 0 0 0 1px #54b7be;
+}
+.game[data-game='blockbattle'] .mini-box {
+  border: 1px solid #887fc0;
+  background: linear-gradient(135deg,#332c5d,#1e2549);
+  color: #def4ff;
+}
+.game[data-game='blockbattle'] .mini-box b { color:#77e9eb; }
+.game[data-game='blockbattle'] .blocks__attack.is-active {
+  background: linear-gradient(#954463,#612849);
+  border-color: #ffba9c;
+  color: #fff3d9;
+}
+.game[data-game='blockbattle'] .blocks__attack.is-active b { color:#ffdb75; }
+.game[data-game='blockbattle'] .pad-btn {
+  background: linear-gradient(155deg,#433e73,#2a2854);
+  color: #f5f7ff;
+  border-radius: 12px;
+  border: 1px solid #605a99;
+  box-shadow: 0 3px #1c2142;
+}
+.game[data-game='blockbattle'] .pad-btn--wide { background: linear-gradient(145deg, #87445f, #56234c); }
+.game[data-game='blockbattle'] .pad-btn small {color: #c6ecff;}
+.game[data-game='blockbattle'] .pad-btn:active { transform:translateY(2px);box-shadow:0 1px #1c2142; }
+.blocks-beam {
+  position: absolute;
+  left: -6px;
+  top: -6px;
+  width: 12px;
+  height: 12px;
+  pointer-events: none;
+  border-radius: 50%;
+  background: #fff4c7;
+  opacity: 0;
+  box-shadow: 0 0 5px 2px currentColor, 0 0 15px 6px currentColor;
+}
+
+.game[data-game='blockbattle'] .next-piece {background: #141731; border-color:#ffffff32;}

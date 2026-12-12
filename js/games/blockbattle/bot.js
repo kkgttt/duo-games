@@ -69,7 +69,10 @@ export function createBlocksBot({ctx, level = 'normal'}) {
       ctx.audio.play('clear')
       if (result.sent > 0) ctx.botSend('garbage', {lines: result.sent})
     }
-    if (result.over) ctx.botSend('topout', {})
+    if (result.over) {
+      ctx.botUserState('board', serialize(state))
+      ctx.botSend('topout', {})
+    }
   }
 
   return {

@@ -1,8 +1,8 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import {SIZE, EMPTY, BLACK, WHITE, createState, applyMove, undoLast, canUndo, applyUndo, checkWin, inBounds, stoneOf, forbiddenReason} from '../js/games/gomoku/logic.js'
+import {SIZE, EMPTY, BLACK, WHITE, createState, applyMove, undoLast, canUndo, applyUndo, undoRequest, currentUndo, acceptsUndo, checkWin, inBounds, stoneOf, forbiddenReason} from '../js/games/gomoku/logic.js'
 import {dropScale} from '../js/games/gomoku/stones.js'
-import {chooseMove} from '../js/games/gomoku/bot.js'
+import {chooseMove, createGomokuBot} from '../js/games/gomoku/bot.js'
 
 test('初始状态：空棋盘、房主先行', () => {
   const state = createState()
@@ -263,4 +263,61 @@ test('落子轻弹先放大再恢复，30、60 和 120Hz 以同一时间归位',
     assert.equal(frames[frames.length - 1], 1)
   }
   assert.equal(dropScale(205), 1)
+})
+
+test('悔棋必须匹配请求者、局号、手数与请求编号，落回原点也不能复用旧响应', () => {
+  const state = applyMove(createState(), 'host', 7, 7).state
+  const req = undoRequest(state, 'host', 345, 1)
+  const reply = {...req, type: 'res', ok: true}
+  const valid = (input, board = state) => acceptsUndo(req, input, board, 'host', 345)
+  assert.equal(valid(reply), true)
+  assert.equal(undoRequest(state, 'guest', 345, 1), null)
+  assert.equal(currentUndo(req, state, 'guest', 345), false)
+  assert.equal(currentUndo(req, state, 'host', 346), false)
+  for (const bad of [{ok: false}, {type: 'req'}, {serial: 2}, {role: 'guest'}, {roundId: 4}, {revision: 'old'}]) {
+    assert.equal(valid({...reply, ...bad}), false)
+  }
+  const advanced = applyMove(state, 'guest', 6, 7).state
+  assert.equal(valid(reply, advanced), false)
+  const undone = applyUndo(state, 'host').state
+  const replay = applyMove(undone, 'host', 7, 7).state
+  assert.equal(valid(reply, undone), false)
+  assert.equal(valid(reply, replay), false)
+})
+
+test('人机即将落子时请求悔棋，暂停落子并仅扣请求者一次，重下后恢复', t => {
+  t.mock.timers.enable({apis: ['setTimeout']})
+  t.mock.method(Math, 'random', () => 0)
+  let state = applyMove(createState(), 'host', 7, 7).state
+  const req = undoRequest(state, 'host', 99, 2)
+  const left = state.undoLeft
+  const sent = []
+  const bot = createGomokuBot({ctx: {
+    state: () => state, live: () => true,
+    botSend(name, data) {
+      sent.push(name)
+      if (name === 'undo') {
+        assert.equal(acceptsUndo(req, data, state, 'host', 99), true)
+        state = applyUndo(state, data.role).state
+      }
+    }
+  }})
+  bot.update()
+  t.mock.timers.tick(570)
+  bot.onAction('undo', req)
+  bot.update()
+  t.mock.timers.tick(100)
+  assert.deepEqual(sent, [])
+  t.mock.timers.tick(80)
+  bot.update()
+  t.mock.timers.tick(1200)
+  assert.deepEqual(sent, ['undo'])
+  assert.equal(state.moves, 0)
+  assert.equal(state.turn, 'host')
+  assert.deepEqual(state.undoLeft, {host: left.host - 1, guest: left.guest})
+  state = applyMove(state, 'host', 6, 6).state
+  bot.update()
+  t.mock.timers.tick(1100)
+  assert.deepEqual(sent, ['undo', 'move'])
+  bot.destroy()
 })

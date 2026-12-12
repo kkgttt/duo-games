@@ -1,7 +1,8 @@
 import {createBridgeView} from './view.js'
 import {createCountdown, createLoop} from '../../core/gamekit.js'
 import {createTurnInput} from '../../core/turn-input.js'
-import {createState, LEVELS, applyTurn} from './logic.js'
+import {createState, LEVELS, applyTurn, canNudge} from './logic.js'
+import {bridgePrint} from './islands.js'
 import {nextBridgeMove} from './bot.js'
 
 export function createInitial(ctx) {
@@ -14,11 +15,24 @@ export function mount(container, ctx) {
   let state = null
   let finished = false
   let lastBot = 0
+  let sent = -Infinity
+  let received = -Infinity
+  const hints = ctx.room().features === 3 && !ctx.bot
   const input = createTurnInput(ctx, 'bridgeturn', applyTurn)
   const view = createBridgeView(container, ctx, i => {
     if (!state || !ctx.live() || state.result) return
-    input.submit({roundId: state.roundId, i, version: state.turns[i]})
-  })
+    const move = {roundId: state.roundId, i, version: state.turns[i]}
+    if (LEVELS[state.level].cells[i]?.role === ctx.role) return input.submit(move)
+    if (!hints) return
+    const now = performance.now()
+    if (!canNudge(state, ctx.role, move, now, sent)) {
+      if (now - sent < 2000) view.cooldown()
+      return
+    }
+    sent = now
+    ctx.send('bridgehint', move)
+    view.nudge(i, true)
+  }, hints)
   const countdown = createCountdown(ctx, view.stage)
   const bot = ctx.bot
     ? {
@@ -63,7 +77,15 @@ export function mount(container, ctx) {
           )
       }
     },
-    onAction: input.receive,
+    postcard: () => bridgePrint(state),
+    onAction(name, data, from) {
+      if (name !== 'bridgehint') return input.receive(name, data, from)
+      if (!hints || !ctx.live() || !from || from !== ctx.otherId) return
+      const now = performance.now()
+      if (!canNudge(state, ctx.role === 'host' ? 'guest' : 'host', data, now, received)) return
+      received = now
+      view.nudge(data.i, false)
+    },
     destroy() {
       input.destroy()
       loop.destroy()

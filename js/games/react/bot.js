@@ -1,5 +1,7 @@
 // 反应力抢答人机：纯逻辑的「什么时候拍」+ 一个按时间触发的薄外壳
 
+import {sampleBuzz} from './logic.js'
+
 /** 各难度的反应时间（毫秒）、抢跑概率、看到炸弹还拍错的概率 */
 export const BOT_REACTION = {
   normal: {min: 330, max: 620, early: 0.12, bomb: 0.2},
@@ -35,16 +37,19 @@ export function createReactBot({ctx, level = 'normal'}) {
     update() {
       const state = ctx.state()
       if (!state || state.winner || state.phase !== 'wait' || !ctx.live()) return
-      if (state.goAt === plannedFor) return
-      plannedFor = state.goAt
+      if (state.goAt === plannedFor?.goAt && state.round === plannedFor?.round) return
+      plannedFor = state
       clearTimeout(timer)
       const plan = planBuzz(state, ctx.now(), level)
       timer = setTimeout(() => {
         const current = ctx.state()
-        if (!current || current.winner || current.goAt !== plannedFor || !ctx.live()) return
+        if (!current || current.winner || current.goAt !== state.goAt || current.round !== state.round || !ctx.live()) return
         // 亮的是炸弹：大概率忍住不拍（抢跑是另一回事，照拍）
         if (current.kind === 'bomb' && !plan.early && !pressesBomb(level)) return
-        ctx.botSend('buzz', {})
+        const elapsed = Math.round(ctx.now() - current.goAt)
+        ctx.botSend('buzz', ctx.room?.()?.features === 3
+          ? sampleBuzz(current, ctx.room().startedAt, elapsed)
+          : {})
       }, plan.delay)
     },
 

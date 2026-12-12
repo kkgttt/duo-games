@@ -1,3 +1,4 @@
+import {glyph, portrait} from './portraits.js'
 import {el, clear} from './ui.js'
 
 // 常驻短语：来自国内游戏里真实在用的快捷消息（催促 / 鼓励 / 调侃 / 闲聊）
@@ -9,19 +10,15 @@ export const PHRASES = [
 ]
 
 export const EMOTES = [
-  {id: 'pat', emoji: '🫳', label: '摸头'},
-  {id: 'cry', emoji: '😭', label: '哭泣'},
-  {id: 'laugh', emoji: '😆', label: '大笑'},
-  {id: 'angry', emoji: '😤', label: '生气'},
-  {id: 'thumb', emoji: '👍', label: '点赞'},
-  {id: 'wow', emoji: '😮', label: '惊讶'},
-  {id: 'sleepy', emoji: '😴', label: '困了'},
-  {id: 'cool', emoji: '😎', label: '得意'},
-  {id: 'shy', emoji: '😳', label: '害羞'},
-  {id: 'cheer', emoji: '💪', label: '加油'},
-  {id: 'question', emoji: '❓', label: '疑问'},
-  {id: 'bye', emoji: '👋', label: '拜拜'}
+  {id: 'pat', label: '击掌'}, {id: 'cheer', label: '加油'}, {id: 'thumb', label: '点赞'},
+  {id: 'laugh', label: '哈哈'}, {id: 'wow', label: '精彩'}, {id: 'cry', label: '可惜'}
 ]
+
+function sticker(id) {
+  const shape = {pat: 'pat', cheer: 'cheer', thumb: 'like'}[id]
+  const face = {laugh: '🐯', wow: '🐸', cry: '🐧'}[id]
+  return el('span', {class: 'sticker'}, shape ? glyph(shape) : portrait(face, id === 'cry' ? 'thinking' : 'happy'))
+}
 
 const MAX_TEXT = 60
 const MAX_ROWS = 40
@@ -68,7 +65,7 @@ export function createChat(ctx) {
       el(
         'button',
         {class: 'chat__emote', onclick: () => sendEmote(item.id)},
-        el('span', {class: 'chat__emote-emoji'}, item.emoji),
+        el('span', {class: 'chat__emote-emoji'}, sticker(item.id)),
         el('span', {class: 'chat__emote-label'}, item.label)
       )
     )
@@ -90,10 +87,19 @@ export function createChat(ctx) {
   )
 
   const badge = el('span', {class: 'chat__badge', hidden: true}, '0')
-  const button = el('button', {class: 'chat__fab', title: '聊天', onclick: () => toggle()}, '💬', badge)
+  const button = el('button', {class: 'chat__fab', title: '聊天', onclick: () => toggle()}, glyph('chat'), badge)
   const bubble = el('div', {class: 'chat__bubble', hidden: true})
   const node = el('div', {class: 'chat'}, bubble, button, panel)
 
+  const viewport = window.visualViewport
+  const fit = () => {
+    if (!viewport) return
+    panel.style.maxHeight = Math.max(135, viewport.height - 64) + 'px'
+    panel.style.bottom = Math.max(8, window.innerHeight - viewport.height - viewport.offsetTop + 8) + 'px'
+  }
+  viewport?.addEventListener('resize', fit)
+  viewport?.addEventListener('scroll', fit)
+  fit()
   let open = false
   let unread = 0
   let bubbleTimer = 0
@@ -105,7 +111,7 @@ export function createChat(ctx) {
       unread = 0
       badge.hidden = true
       log.scrollTop = log.scrollHeight
-      input.focus()
+      if (window.innerWidth > 720) input.focus()
     }
   }
 
@@ -125,7 +131,7 @@ export function createChat(ctx) {
     const row = el(
       'div',
       {class: `chat__row ${mine ? 'chat__row--mine' : ''}`},
-      el('span', {class: 'chat__avatar'}, player.avatar),
+      el('span', {class: 'chat__avatar'}, portrait(player.avatar)),
       el('span', {class: `chat__text ${isEmote ? 'chat__text--emote' : ''}`}, content),
       // 自己发的消息给个「已发送」标记，确认确实发出去了
       mine ? el('i', {class: 'chat__sent', title: '已发送'}, '✓') : null
@@ -137,7 +143,8 @@ export function createChat(ctx) {
 
   /** 顶部气泡：文字和表情都用它（表情只是字号大一点），不再弹屏幕中央的大气泡挡棋盘 */
   function showBubble(text, {ms = 2600, emote = false} = {}) {
-    bubble.textContent = text
+    bubble.textContent = ''
+    bubble.append(text)
     bubble.className = emote ? 'chat__bubble chat__bubble--emote' : 'chat__bubble'
     bubble.hidden = false
     bubble.style.animation = 'none'
@@ -151,14 +158,16 @@ export function createChat(ctx) {
     appendRow(userId, content, isEmote)
     if (open) return // 面板开着：记录里已经能看到
     const mine = userId === ctx.selfId
-    const who = mine ? '我' : playerOf(userId).avatar
+    const who = mine ? '我' : playerOf(userId).name
     if (!mine) {
       unread += 1
       badge.textContent = String(unread)
       badge.hidden = false
     }
     if (isEmote) {
-      showBubble(`${who} ${content}`, {ms: 1400, emote: true})
+      const item = EMOTES.find(e => e.label === content)
+      bubble.dataset.side = mine ? 'me' : 'other'
+      showBubble(el('span', {class: 'sticker-message'}, sticker(item.id), content), {ms: 1400, emote: true})
     } else if (mine) {
       // 自己发的也给个气泡：不然面板一关就不知道发没发出去
       showBubble(`我：${content}`, {ms: 1500})
@@ -182,7 +191,7 @@ export function createChat(ctx) {
     if (!item) return
     ctx.send('emote', {id})
     autoClose()
-    receive(ctx.selfId, `${item.emoji} ${item.label}`, true)
+    receive(ctx.selfId, item.label, true)
     ctx.audio?.play('ready')
   }
 
@@ -196,11 +205,13 @@ export function createChat(ctx) {
         if (text) receive(from, text, false)
       } else if (type === 'emote') {
         const item = EMOTES.find((entry) => entry.id === data?.id)
-        if (item) receive(from, `${item.emoji} ${item.label}`, true)
+        if (item) receive(from, item.label, true)
       }
     },
     destroy() {
       clearTimeout(bubbleTimer)
+      viewport?.removeEventListener('resize', fit)
+      viewport?.removeEventListener('scroll', fit)
       clear(node)
       node.remove()
     }

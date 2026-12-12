@@ -1,4 +1,5 @@
-import {SIZE, EMPTY, BLACK, WHITE, inBounds, legalMoves, stoneOf} from './logic.js'
+import {boardSurface} from '../gomoku/tabletop.js'
+import {SIZE, EMPTY, BLACK, WHITE, inBounds, legalMoves, stoneOf, flipsFor} from './logic.js'
 import {fitCanvas} from '../../core/gamekit.js'
 import {drawStone, dropScale} from '../gomoku/stones.js'
 
@@ -18,6 +19,7 @@ export function flipWave([r, c], flipped) {
 
 // 黑白棋棋盘绘制（Canvas 2D）。只负责画，不负责规则。
 export function createReversiView(canvas, fx = {}, onBeat = () => {}) {
+  const surface = boardSurface(canvas)
   let state = null
   let pending = null
   let hover = null
@@ -46,35 +48,65 @@ export function createReversiView(canvas, fx = {}, onBeat = () => {}) {
     const left = (w - size) / 2 + pad
     const top = (h - size) / 2 + pad
     const edge = size - pad * 2
-    const bg = ctx.createLinearGradient(left, top, left + edge, top + edge)
-    bg.addColorStop(0, '#52997a')
-    bg.addColorStop(1, '#276953')
-    ctx.fillStyle = '#174c40'
-    ctx.fillRect(0, 0, w, h)
-    ctx.fillStyle = bg
-    ctx.fillRect(left, top, edge, edge)
-    ctx.strokeStyle = '#dbba77'
-    ctx.lineWidth = Math.max(1.2, pad * 0.12)
-    ctx.strokeRect(left - pad * 0.4, top - pad * 0.4, edge + pad * 0.8, edge + pad * 0.8)
-    ctx.strokeStyle = '#1c5144'
-    ctx.lineWidth = Math.max(1, cell * 0.026)
-    ctx.beginPath()
-    for (let i = 0; i <= SIZE; i++) {
-      const offset = i * cell
-      ctx.moveTo(left + offset, top)
-      ctx.lineTo(left + offset, top + edge)
-      ctx.moveTo(left, top + offset)
-      ctx.lineTo(left + edge, top + offset)
-    }
-    ctx.stroke()
-    ctx.fillStyle = '#163f37'
-    for (const r of [2, 6]) {
-      for (const c of [2, 6]) {
-        ctx.beginPath()
-        ctx.arc(left + c * cell, top + r * cell, cell * 0.072, 0, Math.PI * 2)
-        ctx.fill()
+    surface(ctx, w, h, ctx => {
+      const bg = ctx.createLinearGradient(left, top, left + edge, top + edge)
+      bg.addColorStop(0, '#609a68')
+      bg.addColorStop(0.48, '#397653')
+      bg.addColorStop(1, '#205548')
+      ctx.fillStyle = '#174c40'
+      ctx.fillRect(0, 0, w, h)
+      ctx.fillStyle = bg
+      ctx.fillRect(left, top, edge, edge)
+      for (let r = 0; r < SIZE; r++) {
+        for (let c = 0; c < SIZE; c++) {
+          ctx.fillStyle = (r + c) % 2 ? '#0e342047' : '#fdec9b14'
+          ctx.fillRect(left + c * cell, top + r * cell, cell, cell)
+        }
       }
-    }
+      // 斜裁绒布，微小的纤维纹理仅在换尺寸时生成。
+      ctx.fillStyle = '#ffeead26'
+      for (let i = 0; i < 4100; i++) {
+        const x = (i * 1831) % 4099
+        const y = ((i * 3257) ^ x) % 4099
+        ctx.fillRect(left + edge * x / 4099, top + edge * y / 4099, 1.7, 0.85)
+      }
+      ctx.strokeStyle = '#dbba77'
+      ctx.lineWidth = Math.max(1.2, pad * 0.12)
+      ctx.strokeRect(left - pad * 0.4, top - pad * 0.4, edge + pad * 0.8, edge + pad * 0.8)
+      ctx.save()
+      for (const x of [left * 0.6, w - left * 0.6]) {
+        for (const y of [top * 0.6, h - top * 0.6]) {
+          ctx.fillStyle = '#f4d27c'
+          ctx.beginPath()
+          ctx.moveTo(x, y - pad * 0.36)
+          ctx.lineTo(x + pad * 0.28, y)
+          ctx.lineTo(x, y + pad * 0.36)
+          ctx.lineTo(x - pad * 0.28, y)
+          ctx.fill()
+        }
+      }
+      ctx.restore()
+      ctx.strokeStyle = '#173d34'
+      ctx.lineWidth = Math.max(1, cell * 0.026)
+      ctx.beginPath()
+      for (let i = 0; i <= SIZE; i++) {
+        const offset = i * cell
+        ctx.moveTo(left + offset, top)
+        ctx.lineTo(left + offset, top + edge)
+        ctx.moveTo(left, top + offset)
+        ctx.lineTo(left + edge, top + offset)
+      }
+      ctx.stroke()
+      ctx.fillStyle = '#163f37'
+      for (const r of [2, 6]) {
+        for (const c of [2, 6]) {
+          ctx.beginPath()
+          ctx.arc(left + c * cell, top + r * cell, cell * 0.072, 0, Math.PI * 2)
+          ctx.fill()
+        }
+      }
+    })
+
     if (!state) return
     const stoneRadius = cell * 0.4
     const elapsed = anim ? now - anim.start : Infinity
@@ -141,7 +173,17 @@ export function createReversiView(canvas, fx = {}, onBeat = () => {}) {
     if (ghost && !state.winner && state.board[ghost[0] * SIZE + ghost[1]] === EMPTY) {
       const [x, y] = cellCenter(ghost[0], ghost[1])
       const stone = stoneOf(state.turn, state.first)
-      drawStone(ctx, x, y, stoneRadius, stone === BLACK, pending ? 0.55 : 0.3)
+      const affected = flipsFor(state.board, ghost[0], ghost[1], stone)
+      if (!affected.length) return
+      drawStone(ctx, x, y, stoneRadius, stone === BLACK, pending ? 0.68 : 0.48)
+      ctx.strokeStyle = '#ffe47e'
+      ctx.lineWidth = Math.max(1.5, cell * 0.045)
+      for (const [r, c] of affected) {
+        const [px, py] = cellCenter(r, c)
+        ctx.beginPath()
+        ctx.arc(px, py, stoneRadius * 1.12, 0, 2 * Math.PI)
+        ctx.stroke()
+      }
     }
   }
 
@@ -160,6 +202,7 @@ export function createReversiView(canvas, fx = {}, onBeat = () => {}) {
     draw,
     cellFromEvent,
     cellCenter,
+    get cell() { return metrics?.cell || 0 },
     setState(next) {
       if (state?.moves !== next.moves) {
         anim = null

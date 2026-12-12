@@ -1,3 +1,4 @@
+import {tableScene} from '../gomoku/scenery.js'
 import {createState, flip, canFlip, noteFor} from './logic.js'
 import {createMemoryView} from './view.js'
 import {THEMES} from './cards.js'
@@ -21,6 +22,7 @@ export function mount(container, ctx) {
 
   const myRole = ctx.role
   const theirRole = myRole === 'host' ? 'guest' : 'host'
+  const backdrop = tableScene(wrap, 'orchard')
   const countdown = createCountdown(ctx, wrap)
   // 牌面按舞台实际宽高取小的一边，矮屏（横屏手机、桌面窗口）下不压住比分条
   const fit = fitBox(wrap.firstChild, {ratio: 1})
@@ -42,13 +44,14 @@ export function mount(container, ctx) {
     hud.setScore(state?.score?.[myRole] ?? 0, state?.score?.[theirRole] ?? 0)
     if (!state) return hud.setTurn('等待中', false)
     if (state.winner) {
+      tip.textContent = noteFor(state)
       if (state.winner === 'draw') return hud.setTurn('平局', false)
       return hud.setTurn(state.winner === myRole ? '你赢了' : '你输了', state.winner === myRole)
     }
     hud.setTurn(myTurn() ? '轮到你' : '对方翻牌中', myTurn())
     tip.textContent = myTurn()
-      ? '两张相同得 1 分，配对成功可以继续翻'
-      : '等对方翻牌…'
+      ? '已集齐 ' + (state.score.host + state.score.guest) + ' / 8 对 · 配对成功可继续翻'
+      : '已集齐 ' + (state.score.host + state.score.guest) + ' / 8 对 · 等对方翻牌'
   }
 
   async function hostFlip(role, index) {
@@ -93,23 +96,28 @@ export function mount(container, ctx) {
   updateHud()
 
   return {
+    postcard() {
+      return state?.winner ? view.postcard(state) : null
+    },
+
     onState(next, prev) {
       if (!next || next.t !== 'memory') return
       state = next
       pending = -1
       clearTimeout(pendingTimer)
+      backdrop.choose(['orchard', 'sea', 'sky'][next.variant] || 'orchard')
       view.update(next)
       const event = eventOf(prev, next)
       if (event === 'match' || event === 'win') {
         for (const rect of view.matchedRects(prev, next)) {
           ctx.fx.burst(rect.left + rect.width / 2, rect.top + rect.height / 2, '#eba92e', 6, 'star')
         }
-        ctx.audio.play('correct')
+        ctx.audio.play('glass')
         ctx.haptics.buzz(14)
       } else if (event === 'miss') {
         ctx.audio.play('wrong')
       } else if (event === 'flip') {
-        ctx.audio.play('move')
+        ctx.audio.play('paper')
       }
       if (next.winner && !finished) {
         finished = true
@@ -131,6 +139,7 @@ export function mount(container, ctx) {
     destroy() {
       loop.destroy()
       countdown.destroy()
+      backdrop.destroy()
       hud.destroy()
       fit()
       bot?.destroy()

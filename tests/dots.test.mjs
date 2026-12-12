@@ -18,7 +18,7 @@ import {
   boxesOpened,
   totalEdges
 } from '../js/games/dots/logic.js'
-import {strokeProgress} from '../js/games/dots/view.js'
+import {strokeProgress, pickEdge} from '../js/games/dots/view.js'
 import {chooseMove, chainCost} from '../js/games/dots/bot.js'
 
 /** 造一个指定局面的状态（测试用：直接摆好已连的边） */
@@ -370,5 +370,16 @@ test('铅笔线先行，再铺格色，刷新率变化时最终都完整显示',
   for (const hz of [30, 60, 120]) {
     const finished = Math.ceil(hz * 0.296) * 1000 / hz
     assert.deepEqual(strokeProgress(finished), {edge: 1, fill: 1})
+  }
+})
+
+test('密集点位选边：抓取最近的有效边，忽略格心、交点、等距和占用操作', () => {
+  const state = build({dots: 4, edges: [['v', 1, 2]]})
+  assert.deepEqual(pickEdge(state, 2.48, 3.07), {type: 'h', r: 3, c: 2})
+  assert.deepEqual(pickEdge(state, -.09, 1.4), {type: 'v', r: 1, c: 0})
+  assert.deepEqual(pickEdge(state, 1.24, 1.11), {type: 'h', r: 1, c: 1})
+  assert.deepEqual(pickEdge(state, 1.11, 1.24), {type: 'v', r: 1, c: 1})
+  for (const [x, y] of [[1, 1], [1.5, 2.5], [1.2, 1.2], [2, 1.5], [-1, 1], [4, 2]]) {
+    assert.equal(pickEdge(state, x, y), null)
   }
 })

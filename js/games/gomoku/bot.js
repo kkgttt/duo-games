@@ -94,9 +94,11 @@ export function chooseMove(state, role, level = 'normal', rng = Math.random) {
 export function createGomokuBot({ctx, level = 'normal'}) {
   let seenMoves = -1
   let timer = 0
+  let undoTimer = 0
 
   return {
     update() {
+      if (undoTimer) return
       const state = ctx.state()
       if (!state || state.winner || !ctx.live()) return
       if (state.turn !== 'guest') {
@@ -117,12 +119,19 @@ export function createGomokuBot({ctx, level = 'normal'}) {
 
     onAction(name, data) {
       if (name === 'undo' && data?.type === 'req') {
-        setTimeout(() => ctx.botSend('undo', {type: 'res', ok: true, role: 'guest'}), 400)
+        clearTimeout(timer)
+        clearTimeout(undoTimer)
+        seenMoves = -1
+        undoTimer = setTimeout(() => {
+          undoTimer = 0
+          if (ctx.live()) ctx.botSend('undo', {...data, type: 'res', ok: true, role: 'host'})
+        }, 180)
       }
     },
 
     destroy() {
       clearTimeout(timer)
+      clearTimeout(undoTimer)
     }
   }
 }

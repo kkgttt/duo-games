@@ -102,3 +102,12 @@ export function applyShot(state, role, move) {
       : null
   return {...state, seq, score, shots: [...state.shots, {role, target, ...point, points}], winner}
 }
+
+// 双方轮流先投，复盘按目标编号聚合，而非按奇偶顺序区分玩家。
+export function recapRounds(state) {
+  return courseFor(state.variant).targets.map((target,i) => ({
+    target,
+    host: state.shots.find(s => s.target === i && s.role === 'host'),
+    guest: state.shots.find(s => s.target === i && s.role === 'guest')
+  }))
+}

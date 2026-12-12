@@ -11,7 +11,7 @@ import {
   parseSnapshot,
   gravityMs
 } from './logic.js'
-import {renderBoard, renderPiece} from './view.js'
+import {renderBoard, renderPiece, comparisonCard} from './view.js'
 import {createBlocksBot} from './bot.js'
 import {createHud, createCountdown, createLoop, fitBox} from '../../core/gamekit.js'
 import {el, toast} from '../../core/ui.js'
@@ -140,8 +140,31 @@ export function mount(container, ctx) {
     }
   }
 
+  const arc = el('span', {class: 'blocks-beam', 'aria-hidden': 'true'})
+  stage.append(arc)
+  let flight = null
+
+  function sendArc(incoming, row) {
+    if (ctx.fx?.reduced || !arc.animate || ended) return
+    const frame = stage.getBoundingClientRect()
+    const main = mainCanvas.getBoundingClientRect()
+    const small = miniCanvas.getBoundingClientRect()
+    const me = [main.left + main.width / 2 - frame.left,
+      main.top + main.height * (row + 0.5) / ROWS - frame.top]
+    const them = [small.left + small.width / 2 - frame.left, small.top + small.height / 2 - frame.top]
+    const [a, b] = incoming ? [them, me] : [me, them]
+    arc.style.color = incoming ? '#ff9878' : '#5ef7f7'
+    const pose = (x, y, scale) => 'translate(' + x + 'px, ' + y + 'px) scale(' + scale + ')'
+    flight?.cancel()
+    flight = arc.animate([
+      {transform: pose(a[0], a[1], 0.4), opacity: 0.95},
+      {transform: pose(a[0] + (b[0] - a[0]) * 0.75, (a[1] + b[1]) / 2, 1.2), opacity: 1},
+      {transform: pose(b[0], b[1], 2), opacity: 0}
+    ], {duration: 315, easing: 'ease-in-out'})
+  }
+
   function afterLock(result) {
-    ctx.audio.play(result.cleared ? 'clear' : 'drop')
+    ctx.audio.play(result.cleared ? 'clear' : 'wood')
     ctx.haptics.buzz(result.cleared ? 18 : 6)
     if (!ctx.fx?.reduced) {
       mainCanvas.animate?.([
@@ -152,7 +175,10 @@ export function mount(container, ctx) {
     comboText = ''
     if (result.cleared) {
       comboText = state.combo > 1 ? state.combo + ' 连消！' : '消掉 ' + result.cleared + ' 行'
-      if (result.sent > 0) ctx.send('garbage', {lines: result.sent})
+      if (result.sent > 0) {
+        ctx.send('garbage', {lines: result.sent})
+        sendArc(false, result.rows[0])
+      }
       comboTimer = setTimeout(() => {
         comboText = ''
         updateHud()
@@ -161,13 +187,17 @@ export function mount(container, ctx) {
         const rect = mainCanvas.getBoundingClientRect()
         for (const row of result.rows) {
           const y = rect.top + (row + 0.5) * rect.height / ROWS
-          ctx.fx.burst(rect.left + rect.width * 0.32, y, '#209970', 4, 'paper')
-          ctx.fx.burst(rect.left + rect.width * 0.68, y, '#e89131', 4, 'paper')
+          ctx.fx.burst(rect.left + rect.width * 0.32, y, '#87f5ff', 4, 'spark')
+          ctx.fx.burst(rect.left + rect.width * 0.68, y, '#ffafec', 4, 'spark')
         }
       }
     }
     updateHud()
-    if (result.over) finish(ctx.isHost ? 'guest' : 'host', '方块到顶')
+    if (result.over) {
+      lastBoard = serialize(state)
+      boardState.set(lastBoard).catch(() => { lastBoard = '' })
+      finish(ctx.isHost ? 'guest' : 'host', '方块到顶')
+    }
   }
 
   function act(fn, sound) {
@@ -184,6 +214,7 @@ export function mount(container, ctx) {
   }
 
   function onKey(event) {
+    if (event.isComposing || event.target?.closest?.('input,textarea,[contenteditable]')) return
     const map = {
       ArrowLeft: () => act(() => move(state, -1), 'move'),
       ArrowRight: () => act(() => move(state, 1), 'move'),
@@ -234,6 +265,10 @@ export function mount(container, ctx) {
   loop.start()
 
   return {
+    postcard() {
+      if (!peer) return {canvas: mainCanvas, caption: '午夜霓虹街 · 消除 ' + state.lines + ' 行'}
+      return comparisonCard(state, peer, ctx.state()?.winner === ctx.role)
+    },
     onState(next) {
       if (next?.t === 'blockbattle' && next.winner) ended = true
       updateHud()
@@ -246,6 +281,7 @@ export function mount(container, ctx) {
         const lines = Number(data?.lines) || 0
         if (lines <= 0 || ended || state.over) return
         addGarbage(state, lines)
+        sendArc(true, ROWS - 1)
         ctx.audio.play('garbage')
         ctx.haptics.buzz([20, 30, 20])
         updateHud()
@@ -256,6 +292,7 @@ export function mount(container, ctx) {
     },
     destroy() {
       clearTimeout(comboTimer)
+      flight?.cancel()
       loop.destroy()
       countdown.destroy()
       hud.destroy()

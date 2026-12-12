@@ -1,3 +1,5 @@
+import {tableScene} from '../gomoku/scenery.js'
+import {pressToPlay, keepsake} from '../gomoku/tabletop.js'
 import {createState, applyMove, score, completedBoxes} from './logic.js'
 import {createDotsView} from './view.js'
 import {createDotsBot} from './bot.js'
@@ -40,6 +42,7 @@ export function mount(container, ctx) {
   // 房间里有人机时：它占客人座位，轮到自己会想一下再连
   const bot = ctx.bot ? createDotsBot({ctx, level: ctx.bot.level}) : null
   ctx.setBot?.(bot)
+  const backdrop = tableScene(wrap, 'ledger')
   const countdown = createCountdown(ctx, wrap)
 
   const myRole = ctx.role
@@ -47,6 +50,7 @@ export function mount(container, ctx) {
   let state = null
   let finished = false
   let combo = 0
+  let bestCombo = 0
   let pending = null // 客人：已经发出去、还没被房主确认的那条边
   let pendingTimer = 0
 
@@ -68,6 +72,7 @@ export function mount(container, ctx) {
     hud.setLabel(room ? `你执${blackRole === myRole ? '绿圈' : '橙叉'}` : '')
     if (!state) return hud.setTurn('等待中', false)
     if (state.winner) {
+      tip.textContent = noteFor(state)
       if (state.winner === 'draw') return hud.setTurn('平局', false)
       return hud.setTurn(state.winner === myRole ? '你赢了' : '你输了', state.winner === myRole)
     }
@@ -75,7 +80,7 @@ export function mount(container, ctx) {
     const gain = combo > 1 ? `${combo}连击` : '得分'
     hud.setTurn(combo ? `${myTurn() ? '你' : '对方'}${gain} · 继续` : turn, myTurn())
     tip.textContent = myTurn()
-      ? '点两点之间连线，围成格子再连一次'
+      ? '按住选边，松手连线，围成格子再连一次'
       : '等对方连边…'
   }
 
@@ -116,26 +121,12 @@ export function mount(container, ctx) {
     }, 900)
   }
 
-  function onPointerDown(event) {
-    if (!myTurn()) return
-    const edge = view.edgeFromEvent(event)
-    if (!edge) return
-    requestEdge(edge.type, edge.r, edge.c)
-  }
-
-  function onPointerMove(event) {
-    if (event.pointerType === 'touch') return
-    view.setHover(myTurn() ? view.edgeFromEvent(event) : null)
-  }
-
-  function onPointerLeave() {
-    view.setHover(null)
-  }
-
-  canvas.addEventListener('pointerdown', onPointerDown)
-  canvas.addEventListener('pointermove', onPointerMove)
-  canvas.addEventListener('pointerleave', onPointerLeave)
-  canvas.addEventListener('contextmenu', (event) => event.preventDefault())
+  const pointer = pressToPlay(canvas, view, {
+    enabled: () => myTurn() && !pending,
+    pick: view.edgeFromEvent,
+    center: edge => view.edgeCenter(edge.type, edge.r, edge.c),
+    submit: edge => requestEdge(edge.type, edge.r, edge.c)
+  })
 
   const loop = createLoop(() => {
     countdown.update()
@@ -148,8 +139,14 @@ export function mount(container, ctx) {
   view.draw()
 
   return {
+    postcard() {
+      if (!state?.winner) return null
+      return keepsake(canvas, view, noteFor(state) + (bestCombo > 1 ? ' · 最高 ' + bestCombo + ' 连击' : ''))
+    },
+
     onState(next, prev) {
       if (!next || next.t !== 'dots') return
+      if (state?.moves !== next.moves) pointer.reset()
       state = next
       pending = null
       clearTimeout(pendingTimer)
@@ -159,9 +156,10 @@ export function mount(container, ctx) {
         const {type, r, c} = next.lastEdge
         const completed = completedBoxes(prev, type, r, c)
         combo = completed.length ? combo + completed.length : 0
+        bestCombo = Math.max(bestCombo, combo)
         if (!document.hidden) {
           view.animate(next.lastEdge, completed)
-          ctx.audio.play(combo ? 'correct' : 'place')
+          ctx.audio.play(combo ? 'correct' : 'paper')
           ctx.haptics.buzz(combo ? 16 : 9)
           const [x, y] = view.edgeCenter(type, r, c)
           const rect = canvas.getBoundingClientRect()
@@ -191,14 +189,13 @@ export function mount(container, ctx) {
     destroy() {
       loop.destroy()
       countdown.destroy()
+      backdrop.destroy()
       hud.destroy()
       releaseSizing()
       bot?.destroy()
       ctx.setBot?.(null)
       clearTimeout(pendingTimer)
-      canvas.removeEventListener('pointerdown', onPointerDown)
-      canvas.removeEventListener('pointermove', onPointerMove)
-      canvas.removeEventListener('pointerleave', onPointerLeave)
+      pointer.destroy()
       container.replaceChildren()
     }
   }

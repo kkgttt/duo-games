@@ -12,7 +12,11 @@ import {
   isGo,
   tick,
   buzz,
-  noteFor
+  noteFor,
+  sampleBuzz,
+  collectBuzz,
+  judgeBuzz,
+  JUDGE_MS
 } from '../js/games/react/logic.js'
 import {BOT_REACTION, planBuzz, pressesBomb} from '../js/games/react/bot.js'
 import {createInitial} from '../js/games/react/index.js'
@@ -250,4 +254,54 @@ test('人机：看到炸弹大部分时候忍住不拍，困难档更稳', () =>
   assert.equal(pressesBomb('hard', () => 0.01), true)
   assert.equal(pressesBomb('hard', () => 0.5), false)
   assert.ok(BOT_REACTION.hard.bomb < BOT_REACTION.normal.bomb, '困难档更少拍错')
+})
+
+test('成绩按各自亮灯耗时结算，客人 180ms 的包晚 80ms 仍胜房主 220ms', () => {
+  const state = waiting()
+  const first = collectBuzz(state, 1, null, 'host', sampleBuzz(state, 1, 220), state.goAt + 220, 1000)
+  assert.equal(judgeBuzz(state, first, state.goAt + 230, 1010), null)
+  const both = collectBuzz(state, 1, first, 'guest', sampleBuzz(state, 1, 180), state.goAt + 260, 1040)
+  const next = judgeBuzz(state, both, state.goAt + 260, 1040)
+  assert.deepEqual(next.score, {host: 0, guest: 1})
+  assert.deepEqual(next.last.times, {host: 220, guest: 180})
+})
+
+test('有效首拍只等 250ms，不接受重复拍、过期拍、错误局、异常计时', () => {
+  const state = waiting()
+  const now = state.goAt + 300
+  const packet = sampleBuzz(state, 1, 300)
+  const input = (data, role = 'guest', clock = 0, pending = null) =>
+    collectBuzz(state, 1, pending, role, data, now + clock, clock)
+  for (const data of [null, {}, {...packet, round: 0}, {...packet, signal: now},
+    {...packet, startedAt: 2}, ...[NaN, -4000, 0.7, '1', AUTO_NEXT_MS].map(ms => ({...packet, ms}))]) {
+    assert.equal(input(data), null)
+  }
+  assert.equal(input(packet, 'other'), null)
+  assert.equal(collectBuzz(state, 1, null, 'host', packet, state.goAt - 1, 0), null)
+  assert.equal(input(packet, 'host', AUTO_NEXT_MS), null)
+  const first = input(packet)
+  assert.equal(first.deadline, 250)
+  assert.equal(input({...packet, ms: 1}, 'guest', 100, first), first)
+  assert.equal(input(packet, 'host', JUDGE_MS + 1, first), first)
+  assert.equal(judgeBuzz(state, first, now + 249, 249), null)
+  const next = judgeBuzz(state, first, now + 250, 250)
+  assert.equal(next.score.guest, 1)
+  assert.equal(judgeBuzz(next, first, now + 900, 900), null)
+  assert.equal(judgeBuzz({...next, goAt: state.goAt}, first, now + 900, 900), null)
+})
+
+test('平手不加分，抢跑和炸弹扣分，下一轮保留双方毫秒数，达标立刻判胜', () => {
+  for (const [kind, host, guest, score] of [
+    ['go', 125, 125, [4, 1]], ['go', -1, 0, [3, 1]], ['bomb', 304, 232, [4, 0]], ['go', 90, 100, [5, 1]]
+  ]) {
+    const state = {...waiting(() => 0, kind), score: {host: 4, guest: 1}}
+    const now = state.goAt + 330
+    const first = collectBuzz(state, 1, null, 'host', sampleBuzz(state, 1, host), now, 1000)
+    const both = collectBuzz(state, 1, first, 'guest', sampleBuzz(state, 1, guest), now + 40, 1040)
+    const next = judgeBuzz(state, both, now + 40, 1040)
+    assert.deepEqual(next.score, {host: score[0], guest: score[1]})
+    assert.equal(next.winner, score[0] === 5 ? 'host' : null)
+    assert.equal(next.last.tied, host === guest)
+    assert.deepEqual(next.last.times, {host, guest})
+  }
 })

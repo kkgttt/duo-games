@@ -1,4 +1,6 @@
-import {createState, applyMove, counts, noteFor, SIZE, EMPTY} from './logic.js'
+import {tableScene} from '../gomoku/scenery.js'
+import {pressToPlay, keepsake} from '../gomoku/tabletop.js'
+import {createState, applyMove, counts, noteFor, legalMoves, flipsFor, stoneOf} from './logic.js'
 import {createReversiView} from './view.js'
 import {createReversiBot} from './bot.js'
 import {createHud, createCountdown, createLoop, fitBox} from '../../core/gamekit.js'
@@ -17,7 +19,8 @@ export function mount(container, ctx) {
   const wrap = el('div', {class: 'stage stage--board'}, el('div', {class: 'reversi-wrap'}, canvas))
   const board = wrap.firstChild
   const tip = el('div', {class: 'tiny muted reversi-tip'}, '')
-  container.append(hud.node, wrap, tip)
+  const meter = el('div', {class: 'forest-balance', 'aria-hidden': 'true'}, el('span'))
+  container.append(hud.node, wrap, meter, tip)
 
   const view = createReversiView(canvas, ctx.fx, () => ctx.audio.play('move'))
   view.setRole(ctx.role)
@@ -26,6 +29,7 @@ export function mount(container, ctx) {
   // 房间里有人机时：它占客人座位，轮到自己会想一下再落子
   const bot = ctx.bot ? createReversiBot({ctx, level: ctx.bot.level}) : null
   if (typeof ctx.setBot === 'function') ctx.setBot(bot)
+  const backdrop = tableScene(wrap, 'fern')
   const countdown = createCountdown(ctx, wrap)
 
   let state = null
@@ -39,7 +43,9 @@ export function mount(container, ctx) {
     const room = ctx.room()
     hud.setPlayers()
     const counted = state ? counts(state.board) : {black: 0, white: 0}
-    hud.setLabel(`黑${counted.black} · 白${counted.white}`)
+    hud.setLabel(`黑 ${counted.black} · 白 ${counted.white}`)
+    const total = counted.black + counted.white
+    meter.firstChild.style.width = (total ? counted.black * 100 / total : 50) + '%'
     hud.setRoleScores(room?.scores)
 
     if (!state) {
@@ -56,9 +62,11 @@ export function mount(container, ctx) {
     const mine = myTurn()
     const waiting = ctx.bot && state.turn === 'guest' ? '人机思考中' : '对方思考中'
     hud.setTurn(mine ? '轮到你' : waiting, mine)
+    const legal = legalMoves(state, state.turn).length
+    const color = state.first === ctx.role ? '黑' : '白'
     tip.textContent = mine
-      ? `你执${state.first === ctx.role ? '黑' : '白'}，点金圈翻转夹住的棋子`
-      : `你执${state.first === ctx.role ? '黑' : '白'}，等对方落子…`
+      ? `你执${color} · ${legal} 个落点，按住预览翻子`
+      : `你执${color} · 对方有 ${legal} 个落点`
   }
 
   /** 房主权威：落子只有房主能写进权威状态 */
@@ -74,14 +82,9 @@ export function mount(container, ctx) {
     return true
   }
 
-  function onPointerDown(event) {
-    if (!myTurn()) return
-    if (pendingCell) return // 上一手还没被房主确认
-    const cell = view.cellFromEvent(event)
-    if (!cell) return
-    const r = cell[0]
-    const c = cell[1]
-    if (state.board[r * SIZE + c] !== EMPTY) return
+  function place([r, c]) {
+    if (!myTurn() || pendingCell) return
+    if (!flipsFor(state.board, r, c, stoneOf(ctx.role, state.first)).length) return toast('轻点金色圆圈，夹住对方的棋子')
     if (ctx.isHost) {
       commitMove(ctx.role, r, c)
       return
@@ -104,19 +107,12 @@ export function mount(container, ctx) {
     }, 1600)
   }
 
-  function onPointerMove(event) {
-    if (event.pointerType === 'touch') return
-    view.setHover(myTurn() && !pendingCell ? view.cellFromEvent(event) : null)
-  }
-
-  function onPointerLeave() {
-    view.setHover(null)
-  }
-
-  canvas.addEventListener('pointerdown', onPointerDown)
-  canvas.addEventListener('pointermove', onPointerMove)
-  canvas.addEventListener('pointerleave', onPointerLeave)
-  canvas.addEventListener('contextmenu', (event) => event.preventDefault())
+  const pointer = pressToPlay(canvas, view, {
+    enabled: () => myTurn() && !pendingCell,
+    pick: view.cellFromEvent,
+    center: cell => view.cellCenter(...cell),
+    submit: place
+  })
 
   const loop = createLoop(() => {
     countdown.update()
@@ -129,8 +125,15 @@ export function mount(container, ctx) {
   view.draw()
 
   return {
+    postcard() {
+      if (!state?.winner) return null
+      const {black, white} = counts(state.board)
+      return keepsake(canvas, view, `黑子 ${black} · 白子 ${white} · 共 ${state.moves} 手`)
+    },
+
     onState(next, prev) {
       if (!next || next.t !== 'reversi') return
+      if (state?.moves !== next.moves) pointer.reset()
       state = next
       view.setState(next)
       pendingCell = null
@@ -138,7 +141,7 @@ export function mount(container, ctx) {
       view.setPending(null)
       if (next.lastMove && prev?.moves + 1 === next.moves && !document.hidden) {
         view.animate(next.lastMove, next.flipped)
-        ctx.audio.play('place')
+        ctx.audio.play('glass')
         ctx.haptics.buzz(10)
         const [x, y] = view.cellCenter(...next.lastMove)
         const rect = canvas.getBoundingClientRect()
@@ -169,14 +172,13 @@ export function mount(container, ctx) {
     destroy() {
       loop.destroy()
       countdown.destroy()
+      backdrop.destroy()
       hud.destroy()
       releaseSizing()
       if (bot) bot.destroy()
       if (typeof ctx.setBot === 'function') ctx.setBot(null)
       clearTimeout(pendingTimer)
-      canvas.removeEventListener('pointerdown', onPointerDown)
-      canvas.removeEventListener('pointermove', onPointerMove)
-      canvas.removeEventListener('pointerleave', onPointerLeave)
+      pointer.destroy()
       container.replaceChildren()
     }
   }

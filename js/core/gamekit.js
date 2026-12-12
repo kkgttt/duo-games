@@ -1,3 +1,4 @@
+import {portrait} from './portraits.js'
 import {el} from './ui.js'
 
 /** 按容器实际尺寸 + devicePixelRatio 设置画布，返回 CSS 像素尺寸与已缩放的 2D 上下文 */
@@ -101,10 +102,16 @@ export function createHud(ctx) {
       {transform: 'scale(1)'}, {transform: 'scale(1.22)', color: '#d96839'}, {transform: 'scale(1)'}
     ], {duration: 260, easing: 'ease-out'})
   }
-  const meAvatar = el('div', {class: 'avatar avatar--sm'}, '🙂')
+  function face(node, avatar) {
+    if (node.firstChild && node.dataset.face === avatar) return
+    node.dataset.face = avatar
+    node.textContent = ''
+    node.append(portrait(avatar))
+  }
+  const meAvatar = el('div', {class: 'avatar avatar--sm'})
   const meName = el('div', {class: 'hud__name'}, '我')
   const meScore = el('div', {class: 'hud__score'}, '0')
-  const otherAvatar = el('div', {class: 'avatar avatar--sm avatar--guest'}, '🙂')
+  const otherAvatar = el('div', {class: 'avatar avatar--sm avatar--guest'})
   const otherName = el('div', {class: 'hud__name'}, '对手')
   const otherScore = el('div', {class: 'hud__score'}, '0')
   const label = el('div', {class: 'hud__label'}, '')
@@ -126,15 +133,18 @@ export function createHud(ctx) {
       const me = players.find((p) => p.isSelf)
       const other = players.find((p) => !p.isSelf)
       if (me) {
-        meAvatar.textContent = me.avatar
-        meName.textContent = me.name
+        face(meAvatar, me.avatar)
+        update(meName, me.name)
       }
       if (other) {
-        otherAvatar.textContent = other.avatar
-        otherName.textContent = other.name
+        face(otherAvatar, other.avatar)
+        update(otherName, other.name)
       }
     },
     setScore(mine, theirs) {
+      if (meScore.textContent !== String(mine) || otherScore.textContent !== String(theirs)) {
+        node.setAttribute('data-leader', +mine > +theirs ? 'me' : +mine < +theirs ? 'other' : '')
+      }
       update(meScore, mine, true)
       update(otherScore, theirs, true)
     },
@@ -148,6 +158,7 @@ export function createHud(ctx) {
     setTurn(text, mine) {
       update(pill, text, mine)
       pill.classList.toggle('turn-pill--mine', Boolean(mine))
+      node.setAttribute('data-thinking', !text ? '' : mine ? 'me' : 'other')
     },
     setTimer(text) {
       update(timer, text)
