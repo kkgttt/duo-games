@@ -50,9 +50,9 @@ export function createReversiView(canvas, fx = {}, onBeat = () => {}) {
     const edge = size - pad * 2
     surface(ctx, w, h, ctx => {
       const bg = ctx.createLinearGradient(left, top, left + edge, top + edge)
-      bg.addColorStop(0, '#609a68')
-      bg.addColorStop(0.48, '#397653')
-      bg.addColorStop(1, '#205548')
+      bg.addColorStop(0, '#568962')
+      bg.addColorStop(0.48, '#296751')
+      bg.addColorStop(1, '#113d35')
       ctx.fillStyle = '#174c40'
       ctx.fillRect(0, 0, w, h)
       ctx.fillStyle = bg
@@ -70,6 +70,30 @@ export function createReversiView(canvas, fx = {}, onBeat = () => {}) {
         const y = ((i * 3257) ^ x) % 4099
         ctx.fillRect(left + edge * x / 4099, top + edge * y / 4099, 1.7, 0.85)
       }
+      // 胡桃木框里的烫金缝线与叶纹
+      ctx.save()
+      const glint = ctx.createLinearGradient(0, 0, w, h)
+      for (const [pos, tint] of [[0, '#ffebaf'], [0.25, '#ad7b40'], [0.5, '#ffda87'], [1, '#926030']]) glint.addColorStop(pos, tint)
+      ctx.strokeStyle = '#492f20'
+      ctx.lineWidth = pad * 0.4
+      ctx.strokeRect(0, 0, w, h)
+      ctx.strokeStyle = glint
+      ctx.lineWidth = pad * 0.06
+      ctx.setLineDash([pad * 0.34, pad * 0.16])
+      ctx.strokeRect(pad * 0.83, pad * 0.83, w - pad * 1.66, h - pad * 1.66)
+      ctx.setLineDash([])
+      for (let side = 0; side < 4; side++) {
+        for (let i = 1; i <= 12; i++) {
+          ctx.fillStyle = glint
+          const x = left + i * edge / 13
+          ctx.beginPath()
+          ctx.ellipse(x, pad * 0.4, pad * 0.26, pad * 0.073, i < 7 ? 0.35 : -0.35, 0, 2 * Math.PI)
+          ctx.fill()
+        }
+        ctx.translate(w, 0)
+        ctx.rotate(Math.PI / 2)
+      }
+      ctx.restore()
       ctx.strokeStyle = '#dbba77'
       ctx.lineWidth = Math.max(1.2, pad * 0.12)
       ctx.strokeRect(left - pad * 0.4, top - pad * 0.4, edge + pad * 0.8, edge + pad * 0.8)
@@ -180,6 +204,20 @@ export function createReversiView(canvas, fx = {}, onBeat = () => {}) {
       ctx.lineWidth = Math.max(1.5, cell * 0.045)
       for (const [r, c] of affected) {
         const [px, py] = cellCenter(r, c)
+        ctx.beginPath()
+        // 烫金虚线指向被夹的整串，浅色半面展示翻转结果。
+        ctx.save()
+        ctx.setLineDash([cell * 0.1, cell * 0.08])
+        ctx.lineWidth = cell * 0.055
+        ctx.beginPath()
+        ctx.moveTo(x, y)
+        ctx.lineTo(px, py)
+        ctx.stroke()
+        ctx.restore()
+        ctx.beginPath()
+        ctx.arc(px, py, stoneRadius * 0.84, Math.PI * 0.75, Math.PI * 1.75)
+        ctx.fillStyle = stone === BLACK ? '#14382f' : '#fff8dc'
+        ctx.fill()
         ctx.beginPath()
         ctx.arc(px, py, stoneRadius * 1.12, 0, 2 * Math.PI)
         ctx.stroke()

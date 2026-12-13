@@ -1,12 +1,13 @@
 import {glyph, portrait} from './portraits.js'
 import {el, clear} from './ui.js'
+import {fx} from './fx.js'
 
-// 常驻短语：来自国内游戏里真实在用的快捷消息（催促 / 鼓励 / 调侃 / 闲聊）
+// 常用短句收进单独的抽屉，聊天记录不跟随游戏状态刷新。
 export const PHRASES = [
-  {group: '催一下', items: ['快点啊', '快点吧，我等到花儿都谢了', '轮到你了']},
-  {group: '鼓励', items: ['稳住，我们能赢', '干得漂亮', '加油', '别急，慢慢来']},
-  {group: '调侃', items: ['就这？', '打得不错', '抱歉', '技不如人，甘拜下风', '？', '不要以为你赢了']},
-  {group: '闲聊', items: ['哈哈哈', '你好呀', '再来一局', '手下留情']}
+  {group: '打招呼', items: ['你好呀', '等我一下', '手下留情']},
+  {group: '鼓励', items: ['干得漂亮', '稳住，我们能赢', '别急，慢慢来']},
+  {group: '提醒', items: ['轮到你了', '看这里', '我来试试']},
+  {group: '再玩一会', items: ['哈哈哈', '再来一局', '换个游戏吧']}
 ]
 
 export const EMOTES = [
@@ -22,196 +23,298 @@ function sticker(id) {
 
 const MAX_TEXT = 60
 const MAX_ROWS = 40
+const HIGH_FIVE_MS = 1600
+const hudSelector = '.hud__side--right'
 
-/**
- * 对局内的聊天面板：右下角一个悬浮按钮，点开是消息列表 + 常驻短语 + 小表情 + 输入框。
- * 面板关着的时候，对方发来的消息会在顶部冒个气泡并累计未读数。
- *
- * ctx: {send(name, data), players(), selfId, audio}
- */
+// 双方都用本地时钟配对。消费一次后清空两边，连点自己的手掌不能触发第二次合击。
+export function pairedHands() {
+  let last = null
+  return (side, now) => {
+    const pair = last && side !== last.side && now >= last.at && now - last.at <= HIGH_FIVE_MS
+    last = pair || !side ? null : {side, at: now}
+    return Boolean(side && pair)
+  }
+}
+
 export function createChat(ctx) {
-  const log = el('div', {class: 'chat__log'})
+  let open = false, destroyed = false, unread = 0, bubbleTimer = 0, duetTimer = 0
+  let source = null
+  const pair = pairedHands()
+  const greetings = new Map()
+  const viewport = window.visualViewport
+  const log = el('div', {class: 'chat__log', role: 'log', 'aria-label': '聊天记录'})
   const input = el('input', {
-    class: 'input chat__input',
-    maxLength: MAX_TEXT,
-    placeholder: '说点什么…',
-    onkeydown: (event) => {
-      if (event.key === 'Enter') sendText()
+    class: 'input chat__input', maxLength: MAX_TEXT, placeholder: '说点什么…',
+    'aria-label': '聊天内容', autocomplete: 'off', enterkeyhint: 'send',
+    onkeydown: event => {
+      if (event.key !== 'Escape') event.stopPropagation()
+      if (event.key === 'Enter' && !event.isComposing && event.keyCode !== 229) {
+        event.preventDefault()
+        sendText()
+      }
     }
   })
-  const sendBtn = el('button', {class: 'btn btn--primary btn--sm', onclick: () => sendText()}, '发送')
-
-  const phrases = el(
-    'div',
-    {class: 'chat__phrases'},
-    PHRASES.map((group) =>
-      el(
-        'div',
-        {class: 'chat__group'},
-        el('div', {class: 'chat__group-title'}, group.group),
-        el(
-          'div',
-          {class: 'chat__chips'},
-          group.items.map((text) => el('button', {class: 'chip', onclick: () => sendText(text)}, text))
-        )
-      )
-    )
-  )
-
-  const emotes = el(
-    'div',
-    {class: 'chat__emotes'},
-    EMOTES.map((item) =>
-      el(
-        'button',
-        {class: 'chat__emote', onclick: () => sendEmote(item.id)},
-        el('span', {class: 'chat__emote-emoji'}, sticker(item.id)),
-        el('span', {class: 'chat__emote-label'}, item.label)
-      )
-    )
-  )
-
-  const panel = el(
-    'div',
-    {class: 'chat__panel', hidden: true},
-    el(
-      'div',
-      {class: 'chat__head'},
-      el('span', {class: 'chat__title'}, '聊天'),
-      el('button', {class: 'icon-btn', title: '关闭', onclick: () => toggle(false)}, '✕')
-    ),
-    log,
-    phrases,
-    emotes,
-    el('div', {class: 'chat__bar'}, input, sendBtn)
-  )
-
+  const sendBtn = el('button', {type: 'button', class: 'btn btn--primary btn--sm chat__send',
+    onclick: () => sendText()}, '发送')
+  const phrases = el('div', {class: 'chat__phrases', hidden: true},
+    PHRASES.map(group => el('div', {class: 'chat__chips'},
+      group.items.map(text => el('button', {class: 'chip', type: 'button', onclick: () => sendText(text)}, text)))))
+  const presetBtn = el('button', {class: 'chat__presets', type: 'button', 'aria-expanded': 'false',
+    onclick: () => setPresets(phrases.hidden)}, '短句')
+  const action = (item, fast) => el('button', {
+    class: fast ? 'chat__quick-action' : 'chat__emote', type: 'button',
+    title: item.label, 'aria-label': item.label, onclick: () => sendEmote(item)
+  }, sticker(item.id), el('span', {class: 'chat__emote-label'}, item.label))
+  const emotes = el('div', {class: 'chat__emotes'}, EMOTES.map(item => action(item, false)))
+  const panel = el('section', {class: 'chat__panel', hidden: true, 'aria-label': '桌边聊天'},
+    el('div', {class: 'chat__head'},
+      el('strong', {class: 'chat__title'}, '桌边聊天'), presetBtn,
+      el('button', {class: 'chat__close', title: '关闭', 'aria-label': '关闭聊天',
+        type: 'button', onclick: () => toggle(false)}, '×')),
+    log, phrases, emotes, el('div', {class: 'chat__bar'}, input, sendBtn))
   const badge = el('span', {class: 'chat__badge', hidden: true}, '0')
-  const button = el('button', {class: 'chat__fab', title: '聊天', onclick: () => toggle()}, glyph('chat'), badge)
-  const bubble = el('div', {class: 'chat__bubble', hidden: true})
-  const node = el('div', {class: 'chat'}, bubble, button, panel)
+  const button = el('button', {class: 'chat__fab', type: 'button', title: '聊天', 'aria-label': '聊天',
+    'aria-expanded': 'false', onclick: () => toggle()}, glyph('chat'), badge)
+  const bubble = el('div', {class: 'chat__bubble', role: 'status', hidden: true})
+  const tray = el('div', {class: 'chat__quick', role: 'group', 'aria-label': '快捷互动', hidden: true},
+    EMOTES.slice(0, 3).map(item => action(item, true)))
+  const duet = el('div', {class: 'chat__duet', role: 'status', hidden: true},
+    el('span', {class: 'chat__hands'}, glyph('pat'), glyph('pat')), el('strong', null, '默契击掌！'))
+  const node = el('div', {class: 'chat table-talk'}, bubble, button, panel, tray, duet)
 
-  const viewport = window.visualViewport
-  const fit = () => {
-    if (!viewport) return
-    panel.style.maxHeight = Math.max(135, viewport.height - 64) + 'px'
-    panel.style.bottom = Math.max(8, window.innerHeight - viewport.height - viewport.offsetTop + 8) + 'px'
+  function fit() {
+    if (!open) return
+    const height = viewport?.height || window.innerHeight
+    const offset = window.innerHeight - height - (viewport?.offsetTop || 0)
+    panel.style.maxHeight = Math.max(112, Math.min(304, height - 60)) + 'px'
+    panel.style.bottom = 'calc(' + Math.max(8, offset + 8) + 'px + var(--safe-b,0px))'
+    panel.classList.toggle('chat__panel--small', height < 300)
+    if (document.activeElement === input) log.scrollTop = log.scrollHeight
   }
-  viewport?.addEventListener('resize', fit)
-  viewport?.addEventListener('scroll', fit)
-  fit()
-  let open = false
-  let unread = 0
-  let bubbleTimer = 0
 
-  function toggle(next) {
-    open = next === undefined ? !open : Boolean(next)
-    panel.hidden = !open
-    if (open) {
+  function setPresets(show) {
+    phrases.hidden = !show
+    log.hidden = show
+    emotes.hidden = show
+    presetBtn.textContent = show ? '消息' : '短句'
+    presetBtn.setAttribute('aria-expanded', String(show))
+    if (!show && open) {
+      log.scrollTop = log.scrollHeight
       unread = 0
       badge.hidden = true
-      log.scrollTop = log.scrollHeight
-      if (window.innerWidth > 720) input.focus()
     }
   }
 
-  /** 小屏上发完就收起面板，别让它盖住棋盘 */
-  function autoClose() {
-    if (open && window.innerWidth <= 720) toggle(false)
+  function hideQuick() {
+    tray.hidden = true
+    source?.setAttribute('aria-expanded', 'false')
+    source = null
   }
 
-  function playerOf(userId) {
-    const players = ctx.players?.() || []
-    return players.find((player) => player.id === userId) || {name: '对方', avatar: '🙂'}
+  function toggle(next) {
+    hideQuick()
+    open = next === undefined ? !open : Boolean(next)
+    button.setAttribute('aria-expanded', String(open))
+    if (!open) input.blur()
+    panel.hidden = !open
+    setPresets(false)
+    if (open) {
+      bubble.hidden = true
+      fit()
+      if (window.innerWidth > 720 && window.innerHeight > 480) input.focus()
+    }
   }
 
-  function appendRow(userId, content, isEmote) {
-    const player = playerOf(userId)
-    const mine = userId === ctx.selfId
-    const row = el(
-      'div',
-      {class: `chat__row ${mine ? 'chat__row--mine' : ''}`},
-      el('span', {class: 'chat__avatar'}, portrait(player.avatar)),
-      el('span', {class: `chat__text ${isEmote ? 'chat__text--emote' : ''}`}, content),
-      // 自己发的消息给个「已发送」标记，确认确实发出去了
-      mine ? el('i', {class: 'chat__sent', title: '已发送'}, '✓') : null
-    )
-    log.append(row)
+  function quick(trigger) {
+    if (destroyed) return
+    if (!tray.hidden) return hideQuick()
+    toggle(false)
+    duet.hidden = bubble.hidden = true
+    source = trigger?.currentTarget || (trigger?.nodeType === 1 ? trigger : null)
+    source?.setAttribute('aria-expanded', 'true')
+    tray.hidden = false
+    if (source && document.activeElement === source) tray.firstChild.focus()
+  }
+
+  function outside(event) {
+    if (node.contains(event.target) || event.target.closest?.(hudSelector)) return
+    // 点回桌面直接透传这一次操作。
+    if (open) toggle(false)
+    if (!tray.hidden && !source?.contains(event.target)) hideQuick()
+  }
+
+  function tapAvatar(event) {
+    const side = event.target.closest?.(hudSelector)
+    if (side) quick(side)
+  }
+
+  function onKey(event) {
+    if (event.key === 'Escape' && (open || !tray.hidden)) {
+      const back = source || button
+      toggle(false)
+      back.focus()
+    } else if ((event.key === 'Enter' || event.key === ' ') && event.target.matches?.(hudSelector)) {
+      event.preventDefault()
+      quick(event.target)
+    }
+  }
+
+  function describeAvatar() {
+    const partner = document.querySelector(hudSelector)
+    if (!partner) return
+    partner.setAttribute('role', 'button')
+    partner.tabIndex = 0
+    partner.title = '和伙伴互动'
+    partner.setAttribute('aria-label', '和伙伴互动')
+    partner.setAttribute('aria-expanded', 'false')
+  }
+
+  function playerOf(id) {
+    return ctx.players?.().find(p => p.id === id) || {name: '伙伴', avatar: '🦊'}
+  }
+
+  function showBubble(content, side, ms) {
+    if (document.hidden || !tray.hidden || !duet.hidden) return
+    clear(bubble).append(content)
+    bubble.dataset.side = side
+    bubble.hidden = false
+    clearTimeout(bubbleTimer)
+    bubbleTimer = setTimeout(() => { bubble.hidden = true }, ms)
+  }
+
+  function celebrate() {
+    if (document.hidden) return
+    bubble.hidden = true
+    hideQuick()
+    duet.hidden = false
+    ctx.audio?.play('glass')
+    if (!fx.reduced) {
+      const r = duet.firstChild.getBoundingClientRect()
+      fx.burst(r.left + r.width / 2, r.top + r.height / 2, '#ffe09b', 9, 'star')
+    }
+    clearTimeout(duetTimer)
+    duetTimer = setTimeout(() => { duet.hidden = true }, 1260)
+  }
+
+  function greet(who, side, id) {
+    if (fx.reduced || document.hidden) return
+    const seat = who.isHost ? ':first-child' : ':last-child'
+    const hud = side === 'me' ? '.hud__side:first-child' : hudSelector
+    const face = document.querySelector('.seats .seat' + seat + ' .portrait, ' + hud + ' .avatar')
+    if (!face?.animate) return
+    const dip = id === 'cry' ? 'translateY(3px) rotate(-11deg)' : 'translateY(-5px) rotate(8deg)'
+    greetings.get(side)?.cancel()
+    const wave = face.animate([{transform: 'none'}, {transform: dip}, {transform: 'none'}],
+      {duration: 240, easing: 'ease-out'})
+    greetings.set(side, wave)
+    wave.onfinish = () => { if (greetings.get(side) === wave) greetings.delete(side) }
+  }
+
+  function receive(id, text, item) {
+    const who = playerOf(id)
+    const mine = id === ctx.selfId
+    const side = mine ? 'me' : 'other'
+    const payload = () => item
+      ? el('span', {class: 'sticker-message'}, sticker(item.id), text) : text
+    const sent = mine ? el('i', {class: 'chat__sent', title: '发送中'}, '…') : null
+    log.append(el('div', {class: 'chat__row' + (mine ? ' chat__row--mine' : '')},
+      el('span', {class: 'chat__avatar', title: who.name}, portrait(who.avatar)),
+      el('span', {class: 'chat__text'}, payload()), sent))
     while (log.children.length > MAX_ROWS) log.firstChild.remove()
     log.scrollTop = log.scrollHeight
-  }
-
-  /** 顶部气泡：文字和表情都用它（表情只是字号大一点），不再弹屏幕中央的大气泡挡棋盘 */
-  function showBubble(text, {ms = 2600, emote = false} = {}) {
-    bubble.textContent = ''
-    bubble.append(text)
-    bubble.className = emote ? 'chat__bubble chat__bubble--emote' : 'chat__bubble'
-    bubble.hidden = false
-    bubble.style.animation = 'none'
-    void bubble.offsetWidth
-    bubble.style.animation = ''
-    clearTimeout(bubbleTimer)
-    bubbleTimer = setTimeout(() => (bubble.hidden = true), ms)
-  }
-
-  function receive(userId, content, isEmote) {
-    appendRow(userId, content, isEmote)
-    if (open) return // 面板开着：记录里已经能看到
-    const mine = userId === ctx.selfId
-    const who = mine ? '我' : playerOf(userId).name
-    if (!mine) {
-      unread += 1
-      badge.textContent = String(unread)
+    if (item) greet(who, side, item.id)
+    const paired = item?.id === 'pat' && pair(side, performance.now())
+    if (paired) celebrate()
+    if (!mine && (!open || log.hidden)) {
+      badge.textContent = String(Math.min(99, ++unread))
       badge.hidden = false
     }
-    if (isEmote) {
-      const item = EMOTES.find(e => e.label === content)
-      bubble.dataset.side = mine ? 'me' : 'other'
-      showBubble(el('span', {class: 'sticker-message'}, sticker(item.id), content), {ms: 1400, emote: true})
-    } else if (mine) {
-      // 自己发的也给个气泡：不然面板一关就不知道发没发出去
-      showBubble(`我：${content}`, {ms: 1500})
-    } else {
-      showBubble(`${who} ${content}`)
+    if (!open && !paired) {
+      const message = item ? payload() : (mine ? '我 · ' : who.name + ' · ') + text
+      showBubble(message, side, item ? 1500 : 2500)
+    }
+    return sent
+  }
+
+  async function deliver(text, item) {
+    hideQuick()
+    if (open && (window.innerWidth <= 720 || window.innerHeight <= 480)) toggle(false)
+    if (open) setPresets(false)
+    const sent = receive(ctx.selfId, text, item)
+    ctx.audio?.play(item ? 'ready' : 'click')
+    let ok = false
+    try {
+      ok = await (item ? ctx.send('emote', {id: item.id}) : ctx.send('chat', {text})) !== false
+    } catch { /* 重连期间发送失败 */ }
+    if (destroyed) return
+    sent.textContent = ok ? '✓' : '!'
+    sent.title = ok ? '已发送' : '发送失败'
+    if (!ok) {
+      if (item?.id === 'pat') pair(null, 0)
+      showBubble('发送失败，请重试', 'me', 1800)
     }
   }
 
   function sendText(preset) {
-    const text = String(preset ?? input.value).trim().slice(0, MAX_TEXT)
+    const text = (preset ?? input.value).trim().slice(0, MAX_TEXT)
     if (!text) return
-    if (preset === undefined) input.value = ''
-    ctx.send('chat', {text})
-    autoClose()
-    receive(ctx.selfId, text, false)
-    ctx.audio?.play('click')
+    if (!preset) input.value = ''
+    deliver(text)
   }
 
-  function sendEmote(id) {
-    const item = EMOTES.find((entry) => entry.id === id)
-    if (!item) return
-    ctx.send('emote', {id})
-    autoClose()
-    receive(ctx.selfId, item.label, true)
-    ctx.audio?.play('ready')
+  function sendEmote(item) {
+    deliver(item.label, item)
   }
+
+  function visibility() {
+    if (!document.hidden && !destroyed) return
+    for (const wave of greetings.values()) wave.cancel()
+    greetings.clear()
+    pair(null, 0)
+    hideQuick()
+    duet.hidden = bubble.hidden = true
+    clearTimeout(bubbleTimer)
+    clearTimeout(duetTimer)
+  }
+
+  input.addEventListener('focus', () => {
+    setPresets(false)
+    panel.classList.add('chat__panel--typing')
+    fit()
+  })
+  input.addEventListener('blur', () => panel.classList.remove('chat__panel--typing'))
+  viewport?.addEventListener('resize', fit)
+  viewport?.addEventListener('scroll', fit)
+  window.addEventListener('resize', fit)
+  document.addEventListener('pointerdown', outside, true)
+  document.addEventListener('click', tapAvatar)
+  document.addEventListener('keydown', onKey)
+  document.addEventListener('visibilitychange', visibility)
+  describeAvatar()
 
   return {
-    node,
-    toggle,
-    /** 收到对端消息时由外部调用 */
+    node, toggle, quick,
     onIncoming(type, data, from) {
+      if (destroyed || from === ctx.selfId) return
       if (type === 'chat') {
-        const text = String(data?.text || '').trim().slice(0, MAX_TEXT)
-        if (text) receive(from, text, false)
+        const text = typeof data?.text === 'string' ? data.text.trim().slice(0, MAX_TEXT) : ''
+        if (text) receive(from, text)
       } else if (type === 'emote') {
-        const item = EMOTES.find((entry) => entry.id === data?.id)
-        if (item) receive(from, item.label, true)
+        const item = EMOTES.find(entry => entry.id === data?.id)
+        if (item) receive(from, item.label, item)
       }
     },
     destroy() {
-      clearTimeout(bubbleTimer)
+      destroyed = true
+      toggle(false)
+      visibility()
       viewport?.removeEventListener('resize', fit)
       viewport?.removeEventListener('scroll', fit)
+      window.removeEventListener('resize', fit)
+      document.removeEventListener('pointerdown', outside, true)
+      document.removeEventListener('click', tapAvatar)
+      document.removeEventListener('keydown', onKey)
+      document.removeEventListener('visibilitychange', visibility)
       clear(node)
       node.remove()
     }

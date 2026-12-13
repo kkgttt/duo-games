@@ -6,7 +6,7 @@ import {setTimeout as delay} from 'node:timers/promises'
 async function status(url) {
   try {
     const response = await fetch(url, {signal: AbortSignal.timeout(700)})
-    return (await response.text()).includes('<title>双人桌游馆</title>') ? 'club' : 'busy'
+    return (await response.text()).includes('css/town.css') ? 'club' : 'busy'
   } catch (error) {
     return error.cause?.code === 'ECONNREFUSED' ? 'free' : 'busy'
   }

@@ -1,10 +1,10 @@
 // 三种桌面棋共用按住预览、滑动校准、松手提交。触屏显示手指上方的放大镜。
-export function pressToPlay(canvas, view, {enabled, pick, center, submit}) {
+export function pressToPlay(canvas, view, {enabled, pick, center, submit, label}) {
   const stage = canvas.parentElement.parentElement
   const lens = document.createElement('canvas')
   lens.className = 'board-lens'
   lens.setAttribute('aria-hidden', 'true')
-  lens.width = lens.height = 168
+  lens.width = lens.height = 184
   lens.hidden = true
   stage.append(lens)
   let pressed = null
@@ -20,17 +20,29 @@ export function pressToPlay(canvas, view, {enabled, pick, center, submit}) {
     const factor = canvas.width / rect.width
     const span = Math.min(rect.width, Math.max(50, (view.cell || 36) * 2.6))
     const brush = lens.getContext('2d')
-    brush.clearRect(0, 0, 168, 168)
-    brush.drawImage(canvas, (cx - span / 2) * factor, (cy - span / 2) * factor, span * factor, span * factor, 0, 0, 168, 168)
+    brush.fillStyle = '#be8244'
+    brush.fillRect(0, 0, 184, 184)
+    brush.drawImage(canvas, (cx - span / 2) * factor, (cy - span / 2) * factor, span * factor, span * factor, 0, 0, 184, 184)
     brush.beginPath()
-    brush.arc(84, 84, 35, 0, Math.PI * 2)
+    brush.arc(92, 92, 36, 0, Math.PI * 2)
     brush.strokeStyle = '#fffcda'
     brush.lineWidth = 3
     brush.stroke()
+    if (label) {
+      brush.fillStyle = '#143f38'
+      brush.fillRect(0, 135, 184, 49)
+      brush.textAlign = 'center'
+      brush.fillStyle = '#fff4c6'
+      brush.font = 'bold 26px sans-serif'
+      brush.fillText(label(hit), 92, 164, 104)
+    }
     const x = rect.left - area.left + cx
     const y = rect.top - area.top + cy
-    lens.style.left = Math.max(2, Math.min(area.width - 86, x - 42)) + 'px'
-    lens.style.top = Math.max(2, Math.min(area.height - 86, y >= 120 ? y - 118 : y + 46)) + 'px'
+    // 顶部两行的手势向侧边避让，避免把放大镜放到手掌下方。
+    const nearTop = y < 114
+    const side = nearTop ? (x < area.width / 2 ? 93 : -93) : 0
+    lens.style.left = Math.max(2, Math.min(area.width - 94, x - 46 + side)) + 'px'
+    lens.style.top = Math.max(2, Math.min(area.height - 94, nearTop ? y - 59 : y - 130)) + 'px'
     return hit
   }
 

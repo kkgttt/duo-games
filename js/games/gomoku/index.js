@@ -1,3 +1,4 @@
+import {endingReview} from './ending.js'
 import {tableScene} from './scenery.js'
 import {createState, applyMove, canUndo, applyUndo, undoRequest, currentUndo, acceptsUndo, stoneOf, forbiddenReason, SIZE, EMPTY, BLACK} from './logic.js'
 import {pressToPlay, keepsake} from './tabletop.js'
@@ -172,6 +173,7 @@ export function mount(container, ctx) {
     enabled: () => myTurn() && !pendingTimer,
     pick: view.cellFromEvent,
     center: cell => view.cellCenter(...cell),
+    label: ([r, c]) => String.fromCharCode(65 + c) + (SIZE - r),
     submit: place
   })
 
@@ -186,6 +188,10 @@ export function mount(container, ctx) {
   view.draw()
 
   return {
+    review() {
+      return endingReview(state)
+    },
+
     postcard() {
       if (!state?.winner) return null
       const last = state.lastMove

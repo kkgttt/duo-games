@@ -4,11 +4,9 @@ window.__duoStarted = true
 import {parseRoute, navigate} from './core/router.js'
 import {store, AVATARS} from './core/storage.js'
 import {Session} from './core/room.js'
-import {STRATEGY_LABEL, LOOPBACK_PREVIEW} from './core/net.js'
+import {STRATEGY_LABEL} from './core/net.js'
 import {
   getTurnStatus,
-  getTurnExpiry,
-  refreshTurnConfig,
   applyTurnServers
 } from './core/turn.js'
 import {runNetworkCheck, describeNetworkCheck} from './core/netcheck.js'
@@ -19,7 +17,8 @@ import {createPostcard} from './core/postcard.js'
 import {portrait, animalName} from './core/portraits.js'
 import {GAMES, isGameId, playableInMode} from './games/registry.js'
 import {LEVELS as BRIDGE_LEVELS} from './games/starbridge/logic.js'
-import {createCatalog} from './core/catalog.js'
+import {createCatalog, boxArt, seaWindow} from './core/catalog.js'
+import {played, unlockBadge} from './core/keepsakes.js'
 import {el, clear, toast, modal, confirmDialog, copyText, icon} from './core/ui.js'
 import {audio} from './core/audio.js'
 import {fx} from './core/fx.js'
@@ -41,7 +40,8 @@ let identity = null
 let strategy = null
 let netcheck = null
 let netcheckRunning = false
-let linkTurn = null
+let moments = Object.create(null)
+let replay = null
 let chat = null
 const lobbySelection = {mode: 'duo', category: '全部'}
 
@@ -56,25 +56,14 @@ function mountChat() {
     audio
   })
   // 挂到 body 上，避免被对局容器的动画/滚动影响定位
+  document.body.classList.add('with-guest')
   document.body.append(chat.node)
 }
 
 function destroyChat() {
+  document.body.classList.remove('with-guest')
   chat?.destroy()
   chat = null
-}
-
-/** 房主把取到的 TURN 凭证写进邀请链接，客人打开链接就自带凭证（不用自己访问凭证接口） */
-function encodeTurnForLink(servers) {
-  if (!Array.isArray(servers) || !servers.length) return null
-  const expiresAt = getTurnExpiry()
-  const compact = servers.map((server) => [
-    server.urls,
-    server.username || '',
-    server.credential || '',
-    Number.isFinite(expiresAt) ? expiresAt : 0
-  ])
-  return JSON.stringify(compact)
 }
 
 /** 客人从邀请链接里读出 TURN 凭证（仍然会按过期时间自己续期，不当成固定凭证） */
@@ -170,13 +159,21 @@ function netcheckPanel() {
 
 function setView(key, build, {force = false} = {}) {
   if (!force && viewKey === key) return
+  viewEl.firstElementChild?.dispose?.()
   if (viewKey !== key) {
+    audio.scene(key==='game' ? session?.state?.game : '')
+    if (key !== 'result') replay = null
+    viewEl.scrollTop = 0
+    viewEl.dataset.screen = key
     if (key !== 'result') souvenir = null
     fx.clear()
     clearTimeout(resultTimer)
     resultTimer = 0
+    if (renderResult.skip) viewEl.removeEventListener('click', renderResult.skip)
+    renderResult.skip = null
     viewEl.classList.remove('finishing')
   }
+  if (viewKey === 'room' && key !== 'room') destroyChat()
   if (viewKey === 'game' && key !== 'game') {
     destroyChat()
     session?.unmountGame()
@@ -214,7 +211,7 @@ function scheduleRender() {
 function render() {
   updateTopbar()
   updateConn()
-  if (!session) return renderLobby()
+  if (!session) return entering ? undefined : renderLobby()
   const st = session.state
   const inRound = Boolean(st && !session.hostLeft && (st.phase === 'countdown' || st.phase === 'playing'))
   keepAwake(inRound)
@@ -239,9 +236,9 @@ function waitingCard() {
   const details = el('details',{class:'club-diagnostics'},el('summary',null,'连接诊断'),
     el('div',{class:'route-text'}),turnStatusLine(),netcheckPanel())
   return el('div',{class:'page wait-page'},
-    el('div',{class:'wait-illustration'},el('img',{src:'./art/'+(game?.id || 'cottage')+'.webp',alt:''})),
-    heading, status, game && el('div',{class:'trial-box'},
-      el('strong',null,'先试一手'), el('p',null,game.demo), trial(game.id)),
+    game ? el('div',{class:'wait-illustration'},el('img',{src:boxArt(game.id),alt:''})) : seaWindow(),
+    heading, status, el('div',{class:'trial-box'},
+      el('strong',null,game ? '先试一手' : '先试一手 · 星桥搭档'), el('p',null,(game || GAMES.starbridge).demo), trial(game?.id || 'starbridge')),
     profile, retry, el('button',{class:'btn btn--ghost',onclick:()=>session ? hardLeave() : location.replace(location.pathname)},'回大厅'), details)
 }
 
@@ -271,25 +268,22 @@ function renderWaiting() {
   const status = viewEl.querySelector('.join-progress')
   status.textContent = title
   const retry = viewEl.querySelector('.btn--primary')
-  if (retry) retry.hidden = !(elapsed > 15000 || session.hostLeft)
+  if (retry) {
+    retry.hidden = !(elapsed > 15000 || session.hostLeft)
+    retry.disabled = session.switching || session.net.isNegotiating || hasPeer
+  }
   viewEl.querySelector('.route-text').textContent = '当前线路 · ' + (STRATEGY_LABEL[session.net.strategy] || session.net.strategy)
   if (renderWaiting.diagnostic !== netcheck) {
     renderWaiting.diagnostic = netcheck
     viewEl.querySelector('.club-diagnostics').lastChild.replaceWith(netcheckPanel())
   }
-  // 15 秒还没找到房主：自动重连一次（每个房间只自动重试一次，避免无限重连）
-  const roomId = session.net.roomId
-  if (!entering && session.needsJoinRetry && roomId && !autoRetried.has(roomId)) {
-    autoRetried.add(roomId)
-    retryJoin()
-  }
+  // 重建后的会话继承本次重试标记，完成同步后才重新获得一次自动重试。
+  if (!entering && session.needsJoinRetry && session.net.roomId) retryJoin()
 }
-
-const autoRetried = new Set()
 
 async function retryJoin() {
   const current = session
-  if (!current || current.isHost || entering) return
+  if (!current || current.isHost || entering || current.net.isNegotiating || current.switching || current.otherId) return
   const roomId = current.net.roomId
   const mode = current.isHost ? 'host' : 'guest'
   const game = current.isHost ? store.hostRoomGame(roomId) : null
@@ -300,7 +294,7 @@ async function retryJoin() {
   destroyChat()
   renderLoading('正在重新连接…')
   await current.leave({keepRoom: true})
-  await enterRoom({mode, roomId, game})
+  await enterRoom({mode, roomId, game, reconnect:true})
 }
 
 /* 对局中尽量保持屏幕常亮（部分手机支持） */
@@ -426,8 +420,14 @@ function updateTopbar() {
   const st = session.state
   topbar.title = st?.phase === 'lobby' ? '按住可以拖动，双击归位' : ''
   const game = st ? GAMES[st.game] : null
-  const title = game ? game.name : '房间'
-  const sub = st && game?.cooperative ? '星图 ' + ((st.coopLevel || 0) % levelCount(st) + 1) + ' / ' + levelCount(st) : st
+  const choosing = st?.party && ['offer','pick','review'].includes(st.party.stage)
+  const title = choosing ? '三局小聚' : st?.empty ? '海边的游戏桌' : game ? game.name : '朋友的游戏桌'
+  const party = st?.party
+  const progress = !party ? '' : party.stage === 'done' ? '小聚结束 · '+party.results.length+' 局'
+    : party.stage === 'break' ? '第 '+party.results.length+' 局完成'
+    : party.stage === 'active' ? (party.results.length+1)+' / 3' : '选游戏'
+  const sub = choosing ? (party.stage === 'offer' ? '等待确认' : '选游戏') : party ? '三局小聚 · '+progress : st?.empty ? '一起挑一盒' : game?.chapters ? '第 '+(st.coopLevel+1)+' 站 · '+game.chapters[st.coopLevel] :
+    game?.id==='starbridge' ? '星图 ' + ((st.coopLevel || 0) % levelCount(st) + 1) + ' / ' + levelCount(st) : st
     ? st.phase === 'lobby'
       ? `第 ${st.round} 局 · 准备中`
       : `第 ${st.round} 局 · 比分 ${st.scores.host} : ${st.scores.guest}`
@@ -457,33 +457,12 @@ function updateTopbar() {
 }
 
 function updateConn() {
-  if (!session) {
-    connEl.hidden = true
-    return
-  }
-  connEl.hidden = Boolean(session.bot)
-  let state = 'warn'
-  let text = '正在连接…'
-  if (session.error) {
-    state = 'bad'
-    text = session.error.text
-  } else if (session.hostLeft) {
-    state = 'bad'
-    text = '房主暂时离线，等待重新连接'
-  } else if (session.status === 'syncing') {
-    text = '已连上房主，正在同步…'
-  } else if (session.otherId) {
-    state = 'ok'
-    const base = session.latency != null ? `已连接 · ${session.latency}ms` : '已连接'
-    text = session.viaRelay ? `${base} · 经中继` : base
-  } else if (session.isHost) {
-    text = '等待朋友加入…'
-  } else {
-    text = '正在寻找房主…'
-  }
-  if (connEl.dataset.state !== state) connEl.dataset.state = state
+  const message = session && !session.bot && session.error?.text
+  connEl.hidden = !message
+  if (!message) return
+  connEl.dataset.state = 'bad'
   if (!connEl.firstChild) connEl.append(el('span', {class: 'conn__dot'}), el('span'))
-  if (connEl.lastChild.textContent !== text) connEl.lastChild.textContent = text
+  if (connEl.lastChild.textContent !== message) connEl.lastChild.textContent = message
 }
 
 /* ---------------- 大厅 ---------------- */
@@ -493,6 +472,7 @@ function lobbyView() {
     selection: lobbySelection,
     profile: {name: store.get('name'), avatar: store.get('avatar')},
     editProfile: async () => { if (await profileDialog(false)) renderLobby() },
+    invite: () => startHost(null,{empty:true}),
     play: (id, mode) => startHost(id, {bot: mode === 'solo'}),
     diagnostics: netcheckPanel
   })
@@ -528,11 +508,16 @@ async function profileDialog(firstVisit) {
   const sound = el('input', {type: 'checkbox', checked: store.get('sound')})
   const buzz = el('input', {type: 'checkbox', checked: store.get('haptics')})
   const surf = el('input', {type: 'checkbox', checked: store.get('surf')})
+  const ambient = ['chime','fire','music'].map(key=>el('input',{type:'checkbox',checked:!!store.get(key)}))
   const motion = el('select', {'aria-label': '减少动态效果'},
     el('option', {value: 'auto'}, '跟随系统'), el('option', {value: 'yes'}, '开启'), el('option', {value: 'no'}, '关闭'))
   motion.value = store.get('reduceMotion') == null ? 'auto' : store.get('reduceMotion') ? 'yes' : 'no'
+  const leftHand = el('input',{type:'checkbox',checked:!!store.get('leftHand')})
+  const padOpacity = el('input',{type:'range',min:'45',max:'100',step:'5',value:Math.round((store.get('padOpacity')||.9)*100)})
   const preferences = el('div', {class: 'preferences'},
+    el('label',null,'左手操作',leftHand),el('label',null,'按键透明度',padOpacity),
     el('label', null, '音效', sound), el('label', null, '震动', buzz), el('label',null,'海浪环境音',surf),
+    el('label',null,'风铃',ambient[0]),el('label',null,'壁炉',ambient[1]),el('label',null,'轻音乐',ambient[2]),
     el('label', null, '减少动态效果', motion))
   try {
     const answer = modal({
@@ -547,8 +532,11 @@ async function profileDialog(firstVisit) {
     if (!firstVisit) {
       store.set('sound', sound.checked)
       store.set('haptics', buzz.checked)
+      store.set('leftHand',leftHand.checked)
+      store.set('padOpacity',Number(padOpacity.value)/100)
       store.set('reduceMotion', motion.value === 'auto' ? null : motion.value === 'yes')
       store.set('surf',surf.checked)
+      ;['chime','fire','music'].forEach((key,i)=>store.set(key,ambient[i].checked))
       audio.syncSurf()
       fx.syncMotion()
     }
@@ -558,12 +546,11 @@ async function profileDialog(firstVisit) {
   }
 }
 
-async function startHost(gameId, {bot = false} = {}) {
-  if (entering || !playableInMode(GAMES[gameId], bot ? 'solo' : 'duo')) return
+async function startHost(gameId, {bot = false, empty = false} = {}) {
+  if (entering || (!empty && !playableInMode(GAMES[gameId],bot ? 'solo' : 'duo'))) return
   audio.unlock()
-  if (!bot && !(store.get('name') || '').trim() && !await profileDialog(true)) return
   audio.play('click')
-  await enterRoom({mode: 'host', game: gameId, bot})
+  await enterRoom({mode: 'host', game: gameId, bot, empty})
 }
 
 /* ---------------- 房间（准备阶段） ---------------- */
@@ -573,17 +560,17 @@ function inviteUrl() {
   url.search = ''
   url.hash = ''
   url.searchParams.set('room', session.net.roomId)
-  if (session.state?.game) url.searchParams.set('game', session.state.game)
-  const turn = encodeTurnForLink(linkTurn)
-  if (turn) url.searchParams.set('turn', turn)
+  if (session.state?.game && !session.state.empty) url.searchParams.set('game', session.state.game)
   return url.toString()
 }
 
 function renderRoom(st) {
   const players = session.players()
   const stale = !session.otherId && Date.now() - session.joinedAt > 20000
-  const signature = JSON.stringify([session.id,players,st.game,st.round,st.scores,st.ticket,st.votes,st.variant,
-    st.first,st.coopLevel,session.contentVersion,session.features,session.bot?.level,stale])
+  if (!chat && !session.bot && session.otherId) mountChat()
+  if (chat && (session.bot || !session.otherId)) destroyChat()
+  const signature = JSON.stringify([session.id,players,st.empty,st.party,session.harbor,st.game,st.round,st.scores,st.ticket,st.votes,st.variant,
+    st.first,st.coopLevel,st.checkpoint,session.tableRev,session.town,session.contentVersion,session.features,session.bot?.level,stale])
   if (viewKey === 'room' && renderRoom.key === signature) {
     const invite = viewEl.querySelector('.invite__link')
     if (invite && invite.textContent !== inviteUrl()) invite.textContent = inviteUrl()
@@ -592,7 +579,7 @@ function renderRoom(st) {
   const previous = viewKey === 'room' ? renderRoom.players || [] : []
   renderRoom.key = signature
   renderRoom.players = players
-  setView('room', () => tableView(session,st,previous,inviteUrl,editPlayer,stale),{force:true})
+  setView('room', () => tableView(session,st,previous,inviteUrl,editPlayer,stale,moments,event=>chat?.quick(event.currentTarget)),{force:true})
 }
 
 /* ---------------- 对局 ---------------- */
@@ -604,6 +591,7 @@ function renderGame(st) {
     session.unmountGame()
     fx.clear()
     gameKey = key
+    played(st.game)
     gameContainer = el('div', {class: 'game', dataset: {game: st.game}})
     setView('game', () => gameContainer)
     if (!gameContainer.isConnected) {
@@ -629,30 +617,45 @@ let souvenir = null
 let resultTimer = 0
 function renderResult(st) {
   const key = keyOf(st)
-  const voteKey = JSON.stringify(st.votes)
+  const voteKey = JSON.stringify([st.votes,st.party])
   if (viewKey === 'result' && renderResult.key === key && renderResult.votes === voteKey) return
   if (viewKey === 'game' && !fx.reduced && !document.hidden && renderResult.held !== key) {
     if (resultTimer) return
     viewEl.classList.add('finishing')
-    resultTimer = setTimeout(() => {
+    const skip = () => {
+      clearTimeout(resultTimer)
       resultTimer = 0
+      viewEl.removeEventListener('click',skip)
       renderResult.held = key
       scheduleRender()
-    }, st.game === 'starbridge' ? 600 : st.game === 'rings' ? 260 : 440)
+    }
+    renderResult.skip = skip
+    viewEl.addEventListener('click',skip)
+    resultTimer = setTimeout(skip, st.game === 'starbridge' && st.winner === 'team-win' ? 1300 : st.game === 'rings' ? 250 : 440)
     return
   }
   const initial = renderResult.key !== key || !souvenir
   renderResult.key = key
   renderResult.votes = voteKey
-  if (initial) souvenir = createPostcard(session.gameInstance,gameContainer,st)
-  setView('result', () => awardView(session,st,souvenir,askLeave), {force:true})
+  if (initial) {
+    souvenir = createPostcard(session.gameInstance,gameContainer,st)
+    unlockBadge(souvenir.dataset.badge)
+    try { replay = session.gameInstance?.review?.() || null } catch { replay = null }
+    if (st.party?.results.length) {
+      const id = st.party.id
+      if (!moments[id]) moments = {[id]:[]}
+      moments[id][st.party.results.length-1] = souvenir
+      if (st.party.results.length === 3) unlockBadge('小聚留影')
+    }
+  }
+  setView('result', () => awardView(session,st,souvenir,askLeave,moments,replay,initial), {force:true})
   if (!initial) return
   const won = st.winner === 'team-win' || st.winner === (session.isHost ? 'host' : 'guest')
   if (won) {
     fx.confetti(72,true)
     haptics.buzz([30,40,60])
   }
-  audio.play(won ? 'win' : st.winner === 'draw' ? 'glass' : 'lose')
+  audio.play(won ? 'win' : st.winner === 'draw' ? 'glass' : 'lose',st.game)
 }
 
 function keyOf(st) {
@@ -714,24 +717,31 @@ function renderFatal(text) {
 
 /* ---------------- 房间进出 ---------------- */
 
-async function enterRoom({mode, game, roomId, bot = false}) {
+async function enterRoom({mode, game, roomId, bot = false, empty = false, reconnect = false}) {
   if (entering) return
   entering = true
-  if (mode === 'guest') setView('waiting',waitingCard)
-  else renderLoading(bot ? '正在摆好游戏桌…' : '正在创建房间…')
+  if (bot) renderLoading('正在摆好游戏桌…')
+  else if (mode === 'guest') setView('waiting',waitingCard)
+  else {
+    expectedGame = game
+    setView('opening',waitingCard,{force:true})
+    viewEl.querySelector('.join-progress').textContent = '正在摆好桌子，邀请马上就好…'
+  }
   clearTimeout(loadingTimer)
   loadingTimer = setTimeout(() => {
-    if (entering && mode === 'host') renderLoading('还在连接…', {stuck: true})
+    const status = viewEl.querySelector('.join-progress')
+    if (entering && mode === 'host' && status) status.textContent = '正在连接，先试一手吧。'
   }, 8000)
   try {
     const next =
       bot ? await Session.practice(game,store.get('botLevel') || 'normal') : mode === 'host'
-        ? await Session.host({game, roomId, identity, strategy})
+        ? await Session.host({game, roomId, identity, strategy, empty})
         : await Session.join({roomId, identity, strategy})
     session = next
-    if (mode === 'guest' && next.net.profile.get()?.name !== (store.get('name') || '玩家')) await next.publishProfile()
+    if (next.net.profile.get()?.name !== store.get('name') || next.net.profile.get()?.avatar !== store.get('avatar')) await next.publishProfile()
     gameKey = ''
-    linkTurn = null
+    if (!reconnect) moments = Object.create(null)
+    else next.retried = !(next.otherId && next.state)
     session.on((_, event) => {
       if (event?.type === 'chat' || event?.type === 'emote') chat?.onIncoming(event.type, event.data, event.from)
       scheduleRender()
@@ -740,16 +750,7 @@ async function enterRoom({mode, game, roomId, bot = false}) {
     navigate(bot ? {} : {room: next.net.roomId, identity, strategy}, {replace: true})
     render()
     watchSession(next)
-    if (next.isHost && !bot && !LOOPBACK_PREVIEW) {
-      // 房主：重新取一次 TURN 凭证（不受之前失败缓存影响），取到后放进邀请链接
-      refreshTurnConfig()
-        .then((servers) => {
-          if (session !== next) return
-          linkTurn = servers
-          scheduleRender()
-        })
-        .catch(() => {})
-    }
+
   } catch (error) {
     console.error(error)
     session = null
@@ -781,7 +782,7 @@ function watchSession(s) {
       clearInterval(timer)
       return
     }
-    if (!s.state || (!s.otherId && Date.now() - s.joinedAt > 20000)) scheduleRender()
+    if (!s.state || s.hostLeft || (!s.otherId && Date.now() - s.joinedAt > 20000)) scheduleRender()
   }, 3000)
 }
 
@@ -811,6 +812,11 @@ async function hardLeave() {
 /* ---------------- 启动 ---------------- */
 
 async function boot() {
+  if (!(store.get('name') || '').trim()) {
+    const avatar = AVATARS[Math.floor(Math.random()*AVATARS.length)]
+    store.set('avatar',avatar)
+    store.set('name',animalName(avatar)+String(10+Math.floor(Math.random()*90)))
+  }
   const route = parseRoute()
   identity = route.identity
   strategy = route.strategy

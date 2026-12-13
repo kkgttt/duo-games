@@ -36,9 +36,8 @@ export function mount(container, ctx) {
   let committing = false
 
   function updateHud() {
-    const room = ctx.room()
     hud.setPlayers()
-    hud.setLabel(room ? `第 ${room.round} 局 · 先得 ${WIN_SCORE} 分` : '')
+    hud.setLabel(`先得 ${WIN_SCORE} 分`)
     hud.setScore(state?.score?.[myRole] ?? 0, state?.score?.[theirRole] ?? 0)
     const now = ctx.now()
     lit = isGo(state, now)

@@ -1,3 +1,4 @@
+import {makePicture, pictureTile, titles, perfectAlbum} from './picture.js'
 import {el} from '../../core/ui.js'
 import {COLS, ROWS} from './logic.js'
 import {THEMES, paintCard, gildedBack} from './cards.js'
@@ -10,6 +11,10 @@ export function createMemoryView(container, {onFlip}) {
   const size = COLS * ROWS
   const cards = []
   let previousVariant = -1
+  let picture
+  const tiles = el('canvas', {class: 'memory-puzzle', width: 800, height: 800, 'aria-hidden': 'true'})
+  const puzzle = tiles.getContext('2d')
+  container.append(tiles)
   const grid = el('div', {class: 'memory-grid'})
   for (let index = 0; index < size; index++) {
     const face = el('canvas', {class: 'memory-card__face', width: 240, height: 240, 'aria-hidden': 'true'})
@@ -36,6 +41,7 @@ export function createMemoryView(container, {onFlip}) {
     const theme = THEMES[variant]
     if (variant !== previousVariant) {
       previousVariant = variant
+      picture = makePicture(variant)
       grid.style.setProperty('--card-back', theme.back)
       const stamp = gildedBack(variant)
       for (const card of cards) card.back.getContext('2d').drawImage(stamp, 0, 0)
@@ -48,6 +54,11 @@ export function createMemoryView(container, {onFlip}) {
       card.button.classList.toggle('is-miss', !matched && shown && state.open.length === 2)
       const face = theme.faces[state.deck[index]]
       if (card.shown === shown && card.matched === matched && (!shown || card.painted === face)) continue
+      if (matched !== card.matched) {
+        const area = pictureTile(index, tiles.width)
+        if (matched) puzzle.drawImage(picture, ...area, ...area)
+        else puzzle.clearRect(...area)
+      }
       card.shown = shown
       card.matched = matched
       if (shown && card.painted !== face) {
@@ -64,34 +75,17 @@ export function createMemoryView(container, {onFlip}) {
 
   return {
     update,
-    postcard(state) {
-      const theme = THEMES[previousVariant]
-      const canvas = document.createElement('canvas')
-      canvas.width = canvas.height = 820
-      const ctx = canvas.getContext('2d')
-      const bg = ctx.createLinearGradient(0, 0, 820, 820)
-      bg.addColorStop(0, theme.back)
-      bg.addColorStop(1, '#122e34')
-      ctx.fillStyle = bg
-      ctx.fillRect(0, 0, 820, 820)
-      ctx.strokeStyle = '#edc879'
-      ctx.lineWidth = 3
-      ctx.strokeRect(10, 10, 800, 800)
-      const frame = new Path2D('M-66 -89 H66 Q89 -89 89 -66 V66 Q89 89 66 89 H-66 Q-89 89 -89 66 V-66 Q-89 -89 -66 -89')
-      cards.forEach(({face}, i) => {
-        ctx.save()
-        ctx.translate(119 + 194 * (i % 4), 119 + 194 * Math.floor(i / 4))
-        ctx.rotate(Math.sin(i * 8) / 42)
-        ctx.fillStyle = '#fff6dc'
-        ctx.shadowOffsetY = 7
-        ctx.shadowColor = '#0003'
-        ctx.fill(frame)
-        ctx.shadowOffsetY = 0
-        ctx.stroke(frame)
-        ctx.drawImage(face, -78, -78, 156, 156)
-        ctx.restore()
-      })
-      return {canvas, caption: theme.name + '收藏册 · 集齐 8 对 · 共翻 ' + state.moves + ' 张'}
+    review() {
+      const result = el('canvas', {width: 800, height: 800, 'aria-label': titles[previousVariant]})
+      result.getContext('2d').drawImage(picture, 0, 0)
+      return el('figure', {class: 'memory-complete'}, result, el('figcaption', null, titles[previousVariant]))
+    },
+    postcard(state, role) {
+      return {
+        canvas: picture,
+        caption: titles[previousVariant] + ' · 集齐 8 对 · 共翻 ' + state.moves + ' 张',
+        badge: perfectAlbum(state, role) ? '完美翻牌' : ''
+      }
     },
     matchedRects(prev, next) {
       return cards
@@ -99,6 +93,7 @@ export function createMemoryView(container, {onFlip}) {
         .map(({button}) => button.getBoundingClientRect())
     },
     destroy() {
+      tiles.remove()
       grid.remove()
     }
   }

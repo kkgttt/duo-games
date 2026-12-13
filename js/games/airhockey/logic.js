@@ -46,9 +46,19 @@ export function clampPaddle(role, x, y) {
   return {x: cx, y: Math.min(h / 2 - paddleR, Math.max(paddleR, y))}
 }
 
+// 把触点稍微移向中线，靠近自家球门时逐渐取消偏移，仍能守到底线。
+export function touchPaddle(role,x,y,scale) {
+  const distance = role === 'host' ? TABLE.h-y : y
+  const room = Math.max(0,distance-TABLE.paddleR)
+  const offset = Math.min(13,30/Math.max(1,scale),room*.62)
+  return clampPaddle(role,x,y+(role==='host' ? -offset : offset))
+}
+
 export function setPaddle(sim, role, x, y, dt = STEP) {
   const pad = sim.paddles[role]
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return pad
   const next = clampPaddle(role, x, y)
+  if (!pad.previous && !sim.pause) pad.previous = {x:pad.x,y:pad.y}
   const vx = (next.x - pad.x) / dt
   const vy = (next.y - pad.y) / dt
   const speed = Math.hypot(vx, vy)
@@ -61,6 +71,39 @@ export function setPaddle(sim, role, x, y, dt = STEP) {
   return pad
 }
 
+// 用相对运动的线段与圆求最早接触点，快速滑动越过整颗球时也只反弹一次。
+function sweep(p, pad, dt, radius) {
+  const origin = pad.previous
+  pad.previous = null
+  if (!origin) return null
+  const x = p.x-origin.x, y = p.y-origin.y
+  const vx = p.vx*dt - (pad.x-origin.x)
+  const vy = p.vy*dt - (pad.y-origin.y)
+  const a = vx*vx+vy*vy
+  const b = x*vx+y*vy
+  const c = x*x+y*y-radius*radius
+  const disc = b*b-a*c
+  if (a < .00001 || b>=0 || c<0 || disc<0) return null
+  const t = (-b-Math.sqrt(disc))/a
+  if (t<0 || t>1) return null
+  return {nx:(x+vx*t)/radius,ny:(y+vy*t)/radius,t}
+}
+
+function strike(p,pad,nx,ny,limit) {
+  const rel = (p.vx-pad.vx)*nx + (p.vy-pad.vy)*ny
+  if (rel < 0) {
+    p.vx -= 2*rel*nx
+    p.vy -= 2*rel*ny
+  }
+  p.vx += pad.vx*.45
+  p.vy += pad.vy*.45
+  const speed = Math.hypot(p.vx,p.vy)
+  if (speed>limit) {
+    p.vx *= limit/speed
+    p.vy *= limit/speed
+  }
+}
+
 /**
  * 推进一帧。返回事件数组：
  *   'wall' | 'hit' | 'goal:host' | 'goal:guest'
@@ -71,6 +114,7 @@ export function step(sim, dt = STEP) {
 
   for (const role of ['host', 'guest']) {
     const pad = sim.paddles[role]
+    if (sim.pause > 0) pad.previous = null
     pad.vx *= 0.86
     pad.vy *= 0.86
   }
@@ -86,8 +130,24 @@ export function step(sim, dt = STEP) {
   }
 
   const p = sim.puck
-  p.x += p.vx * dt
-  p.y += p.vy * dt
+  let first = null
+  let struck
+  for (const pad of [sim.paddles.host,sim.paddles.guest]) {
+    const contact = sweep(p,pad,dt,puckR+paddleR)
+    if (contact && (!first || contact.t < first.t)) {
+      first = contact
+      struck = pad
+    }
+  }
+  if (first) {
+    p.x += p.vx*dt*first.t
+    p.y += p.vy*dt*first.t
+    strike(p,struck,first.nx,first.ny,maxSpeed)
+    events.push('hit')
+  }
+  const remaining = dt*(1-(first?.t || 0))
+  p.x += p.vx * remaining
+  p.y += p.vy * remaining
   p.vx *= friction
   p.vy *= friction
 
@@ -132,24 +192,17 @@ export function step(sim, dt = STEP) {
     const dy = p.y - pad.y
     const dist = Math.hypot(dx, dy)
     const min = puckR + paddleR
-    if (dist >= min || dist < 1e-4) continue
-    const nx = dx / dist
-    const ny = dy / dist
-    p.x = pad.x + nx * min
-    p.y = pad.y + ny * min
-    const rel = (p.vx - pad.vx) * nx + (p.vy - pad.vy) * ny
-    if (rel < 0) {
-      p.vx -= 2 * rel * nx
-      p.vy -= 2 * rel * ny
+    if (dist >= min) continue
+    const nx = dist<1e-4 ? 0 : dx/dist
+    const ny = dist<1e-4 ? (role==='host'?-1:1) : dy/dist
+    if (pad !== struck) {
+      strike(p,pad,nx,ny,maxSpeed)
+      events.push('hit')
     }
-    p.vx += pad.vx * 0.45
-    p.vy += pad.vy * 0.45
-    const speed = Math.hypot(p.vx, p.vy)
-    if (speed > maxSpeed) {
-      p.vx *= maxSpeed / speed
-      p.vy *= maxSpeed / speed
-    }
-    events.push('hit')
+    // 瞬间越过球心的球拍不把球传送到轨迹末端。
+    if (pad === struck && nx*first.nx+ny*first.ny < 0) continue
+    p.x = Math.max(puckR,Math.min(w-puckR,pad.x + nx*min))
+    p.y = Math.max(puckR,Math.min(h-puckR,pad.y + ny*min))
   }
 
   return events

@@ -76,5 +76,24 @@ export function paintIce(width, height) {
     g.stroke()
     g.restore()
   }
+  // 冰层折射与球拍留下的弧形划痕只在尺寸变化时生成。
+  for (let j=0;j<23;j++) {
+    g.save()
+    g.translate(noise()*100,noise()*170)
+    g.rotate(noise()*6.28)
+    const r=8+noise()*48
+    for (let i=0;i<3;i++) {
+      g.strokeStyle = i===1?'#ecfeff44':'#7cffff24'
+      g.lineWidth=i===1?.17:.09
+      g.beginPath()
+      g.arc(0,0,r+i*.38,0,.38+noise()*.25)
+      g.stroke()
+    }
+    g.restore()
+  }
+  const shine = g.createLinearGradient(16,0,114,68)
+  for (const [at,c] of [[0,'#3cbfeb00'],[.19,'#72ffff22'],[.195,'#ffffff09'],[.4,'#fffaff19'],[.41,'#a9edff00'],[1,'#60d8ff23']]) shine.addColorStop(at,c)
+  g.fillStyle=shine
+  g.fillRect(0,0,100,170)
   return layer
 }

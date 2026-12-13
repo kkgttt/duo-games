@@ -111,6 +111,10 @@ export function mount(container, ctx) {
     enabled: () => myTurn() && !pendingCell,
     pick: view.cellFromEvent,
     center: cell => view.cellCenter(...cell),
+    label: ([r, c]) => {
+      const n = flipsFor(state.board, r, c, stoneOf(ctx.role, state.first)).length
+      return n ? '翻 ' + n + ' 子' : '不可落'
+    },
     submit: place
   })
 
