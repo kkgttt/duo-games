@@ -4,7 +4,7 @@ import {fitCanvas} from '../../core/gamekit.js'
 import {drawStone, dropScale} from './stones.js'
 
 // 棋盘绘制（Canvas 2D）。只负责画，不负责规则。
-export function createBoardView(canvas, fx = {}) {
+export function createBoardView(canvas, fx = {}, review = false) {
   const surface = boardSurface(canvas)
   let state = null
   let pending = null
@@ -25,7 +25,9 @@ export function createBoardView(canvas, fx = {}) {
   }
 
   function draw(now = performance.now()) {
-    const {w, h, ctx} = fitCanvas(canvas)
+    const {w, h, ctx} = review
+      ? {w: canvas.width, h: canvas.height, ctx: canvas.getContext('2d')}
+      : fitCanvas(canvas)
     metrics = computeMetrics(w, h)
     const {cell, ox, oy, size} = metrics
     if (anim && (fx.reduced || document.hidden || now - anim.start >= (state?.winLine?.length ? 410 : 205))) anim = null
@@ -50,6 +52,21 @@ export function createBoardView(canvas, fx = {}) {
         ctx.bezierCurveTo(0.26, y - 0.033 * Math.sin(y * 16), 0.71, y + 0.035 * Math.cos(i / 6), 1, y - 0.012)
         ctx.stroke()
       }
+      // 枫木切面。深浅交错的木节环、树脂线和缎面反光都与棋盘一起缓存。
+      for (const [x, y, stretch] of [[0.17, 0.21, 1], [0.84, 0.78, 1.4], [0.57, 0.42, 0.7]]) {
+        ctx.save()
+        ctx.translate(x, y)
+        ctx.rotate(-0.075)
+        ctx.scale(stretch, 1)
+        for (let i = 1; i <= 22; i++) {
+          ctx.beginPath()
+          ctx.ellipse(0.004 * Math.cos(i), 0, i * 0.0103, 0.002 + i * 0.0019, 0, 0, Math.PI * 2)
+          ctx.lineWidth = 0.0017
+          ctx.strokeStyle = i % 4 ? '#ad572219' : '#ffffd232'
+          ctx.stroke()
+        }
+        ctx.restore()
+      }
       ctx.restore()
       const sun = ctx.createLinearGradient(0, 0, w, h * 0.35)
       for (const [at, color] of [[0, '#ffe8a831'], [0.31, '#fff7c349'], [0.34, '#73391018'],
@@ -65,6 +82,13 @@ export function createBoardView(canvas, fx = {}) {
       ctx.strokeStyle = bevel
       ctx.lineWidth = Math.max(2, size * 0.012)
       ctx.strokeRect(0, 0, w, h)
+      // 胡桃木包边和嵌铜压线
+      ctx.lineWidth = size * 0.009
+      ctx.strokeStyle = '#86441c'
+      ctx.strokeRect(0, 0, w, h)
+      ctx.lineWidth = size * 0.003
+      ctx.strokeStyle = '#ffe5a4'
+      ctx.strokeRect(size * 0.008, size * 0.008, w - size * 0.016, h - size * 0.016)
       ctx.font = 'bold ' + Math.round(cell * 0.43) + 'px Georgia, serif'
       ctx.textBaseline = 'middle'
       ctx.textAlign = 'center'
@@ -74,7 +98,7 @@ export function createBoardView(canvas, fx = {}) {
         ctx.fillText(String.fromCharCode(65 + i), x, oy * 0.53)
         ctx.fillText(SIZE - i, ox * 0.51, y)
       }
-      ctx.strokeStyle = '#6f4524'
+      ctx.strokeStyle = '#653815d6'
       ctx.lineWidth = Math.max(0.8, size / 455)
       ctx.beginPath()
       for (let i = 0; i < SIZE; i++) {
@@ -86,7 +110,7 @@ export function createBoardView(canvas, fx = {}) {
       ctx.stroke()
 
       ctx.save()
-      ctx.fillStyle = '#51341e'
+      ctx.fillStyle = '#56311e'
       for (const [r, c] of [
         [3, 3],
         [3, 11],
@@ -96,8 +120,12 @@ export function createBoardView(canvas, fx = {}) {
       ]) {
         const [x, y] = cellCenter(r, c)
         ctx.beginPath()
-        ctx.arc(x, y, Math.max(2, cell * 0.12), 0, Math.PI * 2)
+        const rad = Math.max(2, cell * 0.13)
+        ctx.arc(x, y, rad, 0, Math.PI * 2)
         ctx.fill()
+        ctx.strokeStyle = '#ffe9ac'
+        ctx.lineWidth = rad * 0.25
+        ctx.stroke()
       }
       ctx.restore()
     })
@@ -154,7 +182,7 @@ export function createBoardView(canvas, fx = {}) {
     }
 
     // 黑方的禁手点：画一个小红叉，提醒这里不能下
-    if (!state.winner && stoneOf(state.turn, state.first) === BLACK) {
+    if (!review && !state.winner && stoneOf(state.turn, state.first) === BLACK) {
       const key = state.board
       if (forbidden.key !== key) {
         const cells = []

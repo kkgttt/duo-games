@@ -1,6 +1,10 @@
 // 进房前的小练习仅持有本地画布状态。连接完成后，移除画布即可停止。
+import {drawBuddy} from './townkit.js'
+import {audio} from './audio.js'
 const navy = '#183e44', cream = '#fff3d3', gold = '#ffcd61', coral = '#ee694b', mint = '#66dbad'
 const table = {
+  tide:['#7dddcb','#38888a'],jelly:['#ffced9','#b4708c'],cafe:['#fed6a5','#bf6f49'],
+  beacon:['#464573','#182f41'],volley:['#ffb670','#8fd4d0'],lake:['#192c59','#337e8e'],
   gomoku: ['#ffe2a7', '#db9e5e'], reversi: ['#24795c', '#104941'],
   dots: ['#fff9e5', '#f8e7bf'], drawguess: ['#fff9e5', '#f8e7bf'],
   snake: ['#cceca7', '#8dc782'], rings: ['#72cec8', '#228196'],
@@ -96,7 +100,74 @@ export function trial(id) {
       label(end + ' · 再试一次', 160, 123)
     }
   }
-  if (id === 'gomoku') {
+  if (['tide','jelly','cafe','beacon','volley','lake'].includes(id)) {
+    let taps,progress
+    reset=()=>{taps=0;progress=0}
+    const reduce=()=>document.documentElement.dataset.motion==='reduced'
+    const cue={tide:'step',jelly:'bounce',lake:'splash',cafe:'chop',volley:'spike',beacon:'chime'}
+    down=()=>{
+      if (id==='cafe' && taps>=4) return
+      taps++
+      audio.play(cue[id])
+      const started=performance.now()
+      cancelAnimationFrame(frame)
+      const spin=now=>{
+        if(!stage.isConnected) return
+        progress=reduce()||document.hidden ? 1 : Math.min(1,(now-started)/(id==='cafe'?205:680))
+        if(progress<1) frame=requestAnimationFrame(spin)
+        else if(id!=='cafe'||taps>=4) win(id==='cafe'?'出餐啦':'好身手')
+        draw()
+      }
+      spin(started)
+    }
+    paint=()=>{
+      const lift=Math.sin(Math.PI*progress)
+      const x=66+progress*183
+      disc(272,31,18,cream)
+      if (id==='cafe') {
+        box(0,92,320,52,'#a45128')
+        box(92,99,136,7,cream)
+        const color=['#fcb84e','#844229','#81ad38','#e75c34','#ffbb50']
+        for(let i=0;i<=taps;i++) {
+          const y=88-i*13-(i===taps&&taps?55*(1-progress):0)
+          box(111,y,98,i===4?20:12,color[i],6)
+        }
+        drawBuddy(c,'🐙',48,114,78,{t:taps*222,motion:'pull'})
+        return
+      }
+      if(id==='beacon'||id==='lake'){
+        for(let i=0;i<10;i++) star(10+i*30,16+i*39%46,2,cream)
+        box(0,83,320,61,'#16516e')
+        for(let i=0;i<23;i++)line(13*i,88+i*13%45,13*i+9,88+i*13%45,'#7bc6cd',1)
+        if(id==='lake'){
+          box(0,84,101,8,'#c99252')
+          drawBuddy(c,'🦊',49,84,60,{t:122,motion:'pull'})
+          line(60,62,110,23,cream,3);line(110,23,147+90*progress,89,gold,1)
+          disc(147+90*progress,89,5,coral)
+          if(taps){disc(219,100-lift*50,13,gold);disc(224,98-lift*50,2,navy)}
+        }else{
+          box(51,35,35,63,cream);box(51,54,35,18,coral);box(47,25,43,9,coral)
+          const s=taps?98-61*progress:93
+          c.fillStyle='#ffde7d99';c.beginPath();c.moveTo(78,45);c.lineTo(291,s-22);c.lineTo(291,s+22);c.fill()
+          star(259,40,12,gold)
+        }
+        return
+      }
+      box(0,95,320,49,id==='jelly'?'#8f5181':gold,2)
+      if(id==='tide'){
+        box(112,95,90,49,'#21788c',0)
+        drawBuddy(c,'🐙',280,96,54,{face:-1,t:300,motion:progress===1?'celebrate':'idle'})
+        drawBuddy(c,'🦊',x,95-lift*40,58,{t:400*progress,motion:lift?'jump':'idle'})
+      } else if(id==='jelly'){
+        c.save();c.translate(160,85-46*lift);c.scale(1+lift*.22,1-lift*.25)
+        box(-29,-47,58,52,'#e4437b',16);disc(-10,-23,4,navy);disc(10,-23,4,navy);box(-18,-42,28,4,'#ffa6bd',2);c.restore()
+      } else {
+        line(160,47,160,94,navy,4)
+        for(const d of [-1,1]) drawBuddy(c,'🐙',160+106*d,96,45,{face:-d,t:52,motion:'jump'})
+        disc(x,42-29*lift,12,cream);line(x-5,34-29*lift,x+6,48-29*lift,coral,4)
+      }
+    }
+  } else if (id === 'gomoku') {
     let moves, first
     reset = () => { moves = [11, 12, 13] }
     paint = () => {

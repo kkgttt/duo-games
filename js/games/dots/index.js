@@ -79,7 +79,8 @@ export function mount(container, ctx) {
     const turn = myTurn() ? '轮到你' : '对方思考中'
     const gain = combo > 1 ? `${combo}连击` : '得分'
     hud.setTurn(combo ? `${myTurn() ? '你' : '对方'}${gain} · 继续` : turn, myTurn())
-    tip.textContent = myTurn()
+    tip.classList.toggle('streak', combo > 1)
+    tip.textContent = combo > 1 ? ('连收 ' + combo + ' 格 · ' + (myTurn() ? '再连一笔' : '对方继续')) : myTurn()
       ? '按住选边，松手连线，围成格子再连一次'
       : '等对方连边…'
   }
@@ -125,6 +126,7 @@ export function mount(container, ctx) {
     enabled: () => myTurn() && !pending,
     pick: view.edgeFromEvent,
     center: edge => view.edgeCenter(edge.type, edge.r, edge.c),
+    label: edge => edge.type === 'h' ? '横线' : '竖线',
     submit: edge => requestEdge(edge.type, edge.r, edge.c)
   })
 

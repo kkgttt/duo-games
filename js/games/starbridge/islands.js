@@ -72,16 +72,24 @@ function island(c, x, y, k, tower = false) {
   c.restore()
 }
 
-function boat(c,x,y,k) {
+export function boat(c,x,y,k) {
   c.save()
   c.translate(x,y)
   c.scale(k,k)
+  c.fillStyle = '#16687160'
+  c.beginPath()
+  c.ellipse(0,16,30,6,0,0,Math.PI*2)
+  c.fill()
   dot(c,0,18,32,'#ffdfac4f',3)
   dot(c,-5,24,18,'#ffdfac33',1.4)
   poly(c,'#18354a',[[-25,9],[24,7],[14,17],[-16,17]])
+  poly(c,'#aa4730',[[-19,12],[19,9],[14,16],[-14,16]])
+  for (let i=-2;i<3;i++) dot(c,i*5,12.6-i*.3,1.3,gold)
   poly(c,'#f2aa67',[[-26,8],[25,6],[21,10],[-22,12]])
   poly(c,ivory,[[-3,4],[-3,-26],[-24,4]])
   poly(c,'#ef7150',[[0,4],[0,-21],[20,3]])
+  poly(c,'#ffce92',[[0,3],[0,-21],[5,-9]])
+  poly(c,'#fff7ee',[[-4,-24],[-4,2],[-14,0]])
   c.fillStyle = '#432e28'
   c.fillRect(-3,-29,2,40)
   poly(c,gold,[[-1,-29],[12,-26],[-1,-22]])
@@ -124,6 +132,13 @@ export function paintIslands(c, w, h, level, board, cells, printing = false) {
     c.fillStyle = foam + (i%3 ? '80' : '41')
     c.fillRect(x,y,size*(3+i%14),size*(i%4 ? 1 : 1.6))
   }
+  // 借水下的海床、波纹和岛屿倒影营造微缩沙盘纵深。
+  const shade = c.createRadialGradient(w*.47,h*.4,0,w*.5,h*.56,Math.max(w,h)*.68)
+  shade.addColorStop(0,'#64dcbf22')
+  shade.addColorStop(.74,'#08264940')
+  shade.addColorStop(1,'#04172eb3')
+  c.fillStyle = shade
+  c.fillRect(0,0,w,h)
   if (top>49) {
     const k = Math.min(size,horizon/81)
     dot(c,w*0.19,horizon*.4,17*k,gold)
@@ -131,6 +146,11 @@ export function paintIslands(c, w, h, level, board, cells, printing = false) {
     if (!printing) island(c, w*0.79, horizon-1, k, true)
     else boat(c,w*.79,horizon-6,k*.8)
     island(c, w*0.28, horizon+4, k*.74)
+    for (let i=1;i<16;i++) {
+      const span = (16-i) * (1.5+Math.cos(i*2.4)) * k
+      c.fillStyle = i%3 ? '#fff4b436' : '#ffde7d60'
+      c.fillRect(w*.79-span*.5+k*5*Math.sin(i*2.6),horizon+(5+i*2.3)*k,span,k)
+    }
   } else if (board.x>50) {
     island(c,board.x/2,h*.54,Math.min(size, board.x/98, h/163),true)
     island(c,w-board.x/2,h*.69,Math.min(size, board.x/90))
@@ -154,6 +174,10 @@ export function paintIslands(c, w, h, level, board, cells, printing = false) {
       for(let j=0;j<3;j++) c.arc(x+(j-1)*12*k,y+4*k,6*k,Math.PI,0)
       c.stroke()
     }
+  }
+  if (!printing && top>82) {
+    island(c,w*.075,h-top*.42,Math.min(board.w/550,top/85))
+    island(c,w*.94,h-top*.24,Math.min(board.w/380,top/82))
   }
   const space = h-top-board.w
   const side = space<28
@@ -254,5 +278,6 @@ export function bridgePrint(state) {
     }
   }
   const title = map.name.startsWith(map.chapter) ? map.name : map.chapter+' · '+map.name
-  return {canvas, caption: title+' · 共转动 '+(map.budget-state.left)+' 次'}
+  const badge = state.level === LEVELS.length-1 && state.result === 'team-win' ? '九座灯塔' : null
+  return {canvas, badge, caption: title+' · 共转动 '+(map.budget-state.left)+' 次'}
 }

@@ -81,7 +81,7 @@ export function mount(container, ctx) {
     hud.setLabel('滑动转向')
     hud.setScore(shown.snakes[myRole].cells.length, shown.snakes[theirRole].cells.length)
     const arrows = {left: '←', right: '→', up: '↑', down: '↓'}
-    hud.setTurn((myRole === 'host' ? '你是蓝方 ' : '你是橙方 ') + arrows[shown.snakes[myRole].dir], false)
+    hud.setTurn((myRole === 'host' ? '我方蓝 ' : '我方橙 ') + arrows[shown.snakes[myRole].dir], false)
     const left = Math.max(0, ROUND_MS - shown.elapsed)
     hud.setTimer(left > 0 ? `${Math.ceil(left / 1000)}s` : '')
   }
@@ -166,6 +166,12 @@ export function mount(container, ctx) {
     steer(Math.abs(dx) > Math.abs(dy) ? (dx > 0 ? 'right' : 'left') : dy > 0 ? 'down' : 'up')
     swipe = {id: event.pointerId, x: event.clientX, y: event.clientY}
   }
+  function cancelSwipe() {
+    swipe = null
+  }
+  window.addEventListener('resize', cancelSwipe)
+  document.addEventListener('visibilitychange', cancelSwipe)
+  canvas.addEventListener('lostpointercapture', cancelSwipe)
   function onPointerUp(event) {
     if (swipe?.id !== event.pointerId) return
     if (event.type === 'pointerup') onPointerMove(event)
@@ -228,6 +234,9 @@ export function mount(container, ctx) {
       bot?.destroy()
       ctx.setBot?.(null)
       clearTimeout(bannerTimer)
+      window.removeEventListener('resize', cancelSwipe)
+      document.removeEventListener('visibilitychange', cancelSwipe)
+      canvas.removeEventListener('lostpointercapture', cancelSwipe)
       window.removeEventListener('keydown', onKey)
       canvas.removeEventListener('pointerdown', onPointerDown)
       canvas.removeEventListener('pointermove', onPointerMove)

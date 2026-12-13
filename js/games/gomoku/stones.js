@@ -31,6 +31,15 @@ export function drawStone(ctx, x, y, radius, dark, alpha = 1) {
   ctx.fillStyle = dark ? '#effffb67' : '#ffffffd9'
   ctx.fill()
   ctx.beginPath()
+  // 高处窗格映在抛光棋子上
+  ctx.save()
+  ctx.translate(x - radius * 0.29, y - radius * 0.34)
+  ctx.rotate(-0.32)
+  ctx.fillStyle = dark ? '#f5ffff55' : '#ffffffbf'
+  for (const u of [0, 0.18]) for (const v of [0, 0.16]) {
+    ctx.fillRect(u * radius, v * radius, 0.115 * radius, 0.1 * radius)
+  }
+  ctx.restore()
   ctx.arc(x, y, radius * 0.90, 0.29, 1.47)
   ctx.strokeStyle = dark ? '#9cbbb34f' : '#fff6da8c'
   ctx.lineWidth = radius * 0.055

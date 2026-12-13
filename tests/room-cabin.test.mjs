@@ -130,13 +130,13 @@ test('同房修改玩法清除换游戏意向及旧准备，迟到的旧准备�
   await guest.setReady(true)
   const old = guest.net.profile.get()
   assert.equal(old.readyFor, host.state.ticket)
-  assert.equal(host.canStart(), true)
+  assert.equal(host.canStart(), false) // 换游票仍待处理，旧准备不能触发开局
   assert.equal(host.state.votes.guest, 'rings')
   await guest.setVariant(0)
   await host.setVariant(5)
   await host.setVariant(1)
   assert.equal(host.state.ticket, old.readyFor)
-  assert.equal(host.canStart(), true)
+  assert.equal(host.canStart(), false) // 换游票仍待处理，旧准备不能触发开局
   await host.setVariant(0)
   assert.equal(guest.state.variant, 0)
   assert.equal(guest.state.votes, null)

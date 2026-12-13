@@ -50,7 +50,7 @@ export function mount(container, ctx) {
     }
     hud.setTurn(myTurn() ? '轮到你' : '对方翻牌中', myTurn())
     tip.textContent = myTurn()
-      ? '已集齐 ' + (state.score.host + state.score.guest) + ' / 8 对 · 配对成功可继续翻'
+      ? '已集齐 ' + (state.score.host + state.score.guest) + ' / 8 对 · 配对揭开插画，再翻一对'
       : '已集齐 ' + (state.score.host + state.score.guest) + ' / 8 对 · 等对方翻牌'
   }
 
@@ -96,8 +96,12 @@ export function mount(container, ctx) {
   updateHud()
 
   return {
+    review() {
+      return state?.winner ? view.review() : null
+    },
+
     postcard() {
-      return state?.winner ? view.postcard(state) : null
+      return state?.winner ? view.postcard(state, myRole) : null
     },
 
     onState(next, prev) {

@@ -1,4 +1,4 @@
-import {COLS, ROWS, PALETTE, COLORS, cellsOf, PIECES} from './logic.js'
+import {COLS, ROWS, PALETTE, COLORS, cellsOf, PIECES, collides} from './logic.js'
 import {fitCanvas} from '../../core/gamekit.js'
 
 /** 方块类型是字母（I/O/T…），调色板按数字索引：这里做一次转换 */
@@ -96,8 +96,36 @@ function nightCity(canvas) {
   ctx.fillRect(0, 158, 100, 42)
   ctx.fillStyle = '#e984ee40'
   for (let i = 0; i < 9; i++) ctx.fillRect(0, 158 + i * i * 0.57, 100, 0.45)
+  // 透视网格穿过近景的灯箱和两侧街廓
+  ctx.strokeStyle = '#68bce955'
+  ctx.lineWidth = 0.35
+  for (let i = -6; i <= 6; i++) {
+    ctx.beginPath()
+    ctx.moveTo(50 + i * 3, 158)
+    ctx.lineTo(50 + i * 22, 200)
+    ctx.stroke()
+  }
+  for (const [x, y, tint] of [[2, 78, '#64daed'], [89, 52, '#ea79b5'], [9, 99, '#ed80bc']]) {
+    ctx.fillStyle = '#0f1732aa'
+    ctx.fillRect(x, y, 9, 158 - y)
+    ctx.strokeStyle = tint
+    ctx.lineWidth = 0.64
+    ctx.strokeRect(x + 1, y + 2, 7, 22)
+    for (let i = 1; i <= 3; i++) {
+      ctx.strokeRect(x + 3.25, y + 5.8 * i, 2.5, 2.5)
+      ctx.fillStyle = tint + '55'
+      ctx.fillRect(x + 1, y + 25 + i * 5, 7, 1.8)
+    }
+  }
   backgrounds.set(canvas, layer)
   return layer
+}
+
+// 与硬降共用碰撞判定，方向键和手势共用同一个落点。
+export function landing(board, piece) {
+  let y = piece.y
+  while (y < ROWS && !collides(board, cellsOf({...piece, y: y + 1}))) y++
+  return y
 }
 
 /**
@@ -140,22 +168,38 @@ export function renderBoard(canvas, view, {ghost = true, print = false} = {}) {
     }
   }
 
+  if (ghost && view.garbage > 0) {
+    // 待抵消的行数在外沿按格标出，避免挤占真实方块。
+    const count = Math.min(ROWS, view.garbage)
+    for (let i = 1; i <= count; i++) {
+      ctx.fillStyle = '#ff7162'
+      ctx.fillRect(ox + 1, oy + (ROWS - i) * cell + 1, cell * 0.22, cell - 2)
+    }
+  }
   if (cur) {
     if (ghost) {
       // 落点虚影
-      let y = cur.y
-      const fits = (yy) =>
-        !PIECES[cur.type][cur.rot].some(([px, py]) => {
-          const x = cur.x + px
-          const ty = yy + py
-          return x < 0 || x >= COLS || ty >= ROWS || (ty >= 0 && board[ty * COLS + x] !== 0)
-        })
-      while (fits(y + 1)) y++
+      const y = landing(board, cur)
       if (y !== cur.y) {
+        const first = Math.max(0, cur.y + 2)
+        const trail = ctx.createLinearGradient(0, oy + first * cell, 0, oy + (y + 1) * cell)
+        trail.addColorStop(0, '#a7e9ff06')
+        trail.addColorStop(1, colorOf(cur.type) + '3d')
+        ctx.fillStyle = trail
+        for (const col of new Set(PIECES[cur.type][cur.rot].map(([px]) => cur.x + px))) {
+          ctx.fillRect(ox + col * cell, oy + first * cell, cell, Math.max(0, y - first) * cell)
+        }
         for (const [px, py] of PIECES[cur.type][cur.rot]) {
           const ty = y + py
           if (ty < 0) continue
-          cellRect(ctx, ox + (cur.x + px) * cell, oy + ty * cell, cell, colorOf(cur.type), 0.38)
+          const sx = ox + (cur.x + px) * cell
+          const sy = oy + ty * cell
+          cellRect(ctx, sx, sy, cell, colorOf(cur.type), 0.36)
+          ctx.strokeStyle = '#fffcdb'
+          ctx.lineWidth = cell * 0.065
+          ctx.strokeRect(sx + cell * 0.1, sy + cell * 0.1, cell * 0.8, cell * 0.8)
+          ctx.fillStyle = '#fff6cb'
+          ctx.fillRect(sx + cell * 0.4, sy + cell * 0.4, cell * 0.2, cell * 0.2)
         }
       }
     }

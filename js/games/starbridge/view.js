@@ -1,6 +1,7 @@
 import {el} from '../../core/ui.js'
 import {fitBox, fitCanvas} from '../../core/gamekit.js'
-import {LEVELS, maskAt, litCells} from './logic.js'
+import {createAtlas, sail, tide} from './atlas.js'
+import {LEVELS, maskAt, litCells, sailingPath} from './logic.js'
 import {paintIslands} from './islands.js'
 
 const compass = {1: 'north', 2: 'east', 4: 'south', 8: 'west'}
@@ -42,14 +43,16 @@ function lightBeacon(brush, origin, radius, progress) {
 }
 
 export function createBridgeView(container, ctx, onTurn, hints = false) {
+  const atlas = createAtlas(ctx.room()?.contentVersion === 2 ? LEVELS.length : 3)
   const title = el('strong', null)
   const steps = el('strong', {class: 'bridge-steps', 'aria-live': 'polite'})
   const mine = ctx.role === 'host' ? '太阳' : '月亮'
-  const bar = el('div', {class: 'bridge-info'}, title, el('span', {class: 'bridge-player '+ctx.role}, mine + '桥手'), steps)
+  const bar = el('div', {class: 'bridge-info'}, title, el('span', {class: 'bridge-player '+ctx.role}, mine + '桥手'), steps,atlas.open)
   const board = el('div', {class: 'bridge-board', role: 'group', 'aria-label': '星桥海图'})
   const sky = el('canvas', {class: 'island-sky', 'aria-hidden': 'true'})
   const meteor = el('span', {class: 'shooting-star', 'aria-hidden': 'true'})
-  const stage = el('div', {class: 'stage bridge-stage'}, sky, meteor, board)
+  const sea = el('canvas',{class:'island-sky','aria-hidden':'true'})
+  const stage = el('div', {class: 'stage bridge-stage'}, sky, sea, meteor, board, atlas.root)
   const hint = el('div', {class: 'table-note'}, '点自己的桥片旋转，让航线从入口连到灯塔。')
   const tiles = Array.from({length: 25}, (_, i) => buildCell(i, onTurn))
   const flow = el('canvas', {class: 'bridge-flow', 'aria-hidden': 'true'})
@@ -60,6 +63,8 @@ export function createBridgeView(container, ctx, onTurn, hints = false) {
   let centers
   let pulse
   let lit = new Set()
+  let water
+  let lastWave = -Infinity
   let currentMap
   let messageUntil = 0
   let marked
@@ -67,6 +72,8 @@ export function createBridgeView(container, ctx, onTurn, hints = false) {
   function backdrop() {
     if (!currentMap || !centers) return
     const {ctx: brush, w, h} = fitCanvas(sky)
+    water = fitCanvas(sea)
+    water.top = board.offsetTop
     const area = {x:board.offsetLeft, y:board.offsetTop, w:board.offsetWidth}
     paintIslands(brush, w, h, LEVELS.indexOf(currentMap), area, centers)
   }
@@ -84,6 +91,7 @@ export function createBridgeView(container, ctx, onTurn, hints = false) {
 
   function setChart(map) {
     currentMap = map
+    atlas.at(LEVELS.indexOf(map))
     pulse = null
     layout?.ctx.clearRect(0, 0, layout.w, layout.h)
     lit.clear()
@@ -128,7 +136,8 @@ export function createBridgeView(container, ctx, onTurn, hints = false) {
     if (animate && wave.length) {
       const beaconAt = won ? 95 + (route[map.end].depth - depth + 1) * gap : null
       if (won) board.style.setProperty('--beacon-delay', beaconAt + 'ms')
-      pulse = {wave, route, depth, gap, at: performance.now(), beaconAt, beacon: map.end, flashed: false}
+      pulse = {wave, route, depth, gap, at: performance.now(), beaconAt, beacon: map.end,
+        path:sailingPath(state,route),tone:-1,flashed:false}
     } else if (moved) {
       pulse = null
       layout?.ctx.clearRect(0, 0, layout.w, layout.h)
@@ -138,6 +147,7 @@ export function createBridgeView(container, ctx, onTurn, hints = false) {
     steps.textContent = '余 ' + state.left + ' 步'
     steps.classList.toggle('is-low', state.left <= 3 && !won)
     if (state.result) {
+      atlas.root.hidden = true
       marked?.classList.remove('is-nudged')
       messageUntil = 0
     }
@@ -167,11 +177,17 @@ export function createBridgeView(container, ctx, onTurn, hints = false) {
       hint.textContent = prompt
       messageUntil = 0
     }
+    const now = performance.now()
+    if (water && !ctx.fx.reduced && document.documentElement.dataset.quality !== 'light' && now-lastWave > 50) {
+      water.ctx.clearRect(0,0,water.w,water.h)
+      tide(water.ctx,water.w,water.h,water.top,now)
+      lastWave = now
+    }
     if (!pulse || !layout) return
     const {ctx: brush, w, h} = layout
     brush.clearRect(0, 0, w, h)
     const age = performance.now() - pulse.at
-    if (age > 535 || ctx.fx.reduced) {
+    if (age > (pulse.path.length ? 1320 : 535) || ctx.fx.reduced) {
       pulse = null
       return
     }
@@ -199,14 +215,21 @@ export function createBridgeView(container, ctx, onTurn, hints = false) {
       brush.fill()
     }
     brush.globalAlpha = 1
-    if (pulse.beaconAt !== null && age >= pulse.beaconAt) {
+    const arriving = pulse.path.length > 0
+    const tone = Math.min(arriving ? 6 : Math.min(2,pulse.wave.length-1),Math.floor((age-90)/(arriving ? 144 : 80)))
+    if (tone > pulse.tone) {
+      pulse.tone = tone
+      ctx.audio.play('bridge'+tone)
+    }
+    if (arriving && age >= 110) sail(brush,centers,pulse.path,age,w)
+    if (arriving && age >= 1010) {
       const to = centers[pulse.beacon]
       if (!pulse.flashed) {
         const bounds = flow.getBoundingClientRect()
         ctx.fx.burst(bounds.left + to.x, bounds.top + to.y, '#ffdd80', 13, 'star')
         pulse.flashed = true
       }
-      lightBeacon(brush, to, radius, (age - pulse.beaconAt) / 200)
+      lightBeacon(brush, to, radius, (age - 1010) / 265)
     }
   }
 

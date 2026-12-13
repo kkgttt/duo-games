@@ -1,0 +1,118 @@
+/* 圆角球台外沿同样接收拖动 */
+.game[data-game='airhockey'] .stage { touch-action: none; }
+
+/* 雪松画架 */
+.draw-wrap .palette.harbor-palette {
+  padding: 4px 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  border: 1px solid #a57042;
+}
+.harbor-palette .paint-box,.harbor-palette .brush-tools {
+  width: 100%;
+  max-width: 380px;
+  display: flex;
+  align-items: center;
+  justify-content: space-evenly;
+}
+.harbor-palette .brush-tools { gap: 2px; }
+.harbor-palette .brush-menu,.draw-wrap .harbor-palette .btn {
+  padding: 3px 7px;
+  font: 700 13px system-ui,sans-serif;
+  min-height: 44px;
+  min-width: 44px;
+  border: 1px solid #88623c;
+  border-radius: 9px;
+  background: #fffaeb;
+  box-shadow: 0 2px #a36938;
+  color: #184739;
+}
+.draw-wrap .harbor-palette .btn:enabled:active { transform: translateY(2px); }
+.harbor-palette .brush-tools .btn:last-child { color: #b63e27; }
+@media (max-height: 520px) and (orientation: landscape) and (min-width: 600px) {
+
+  .draw-wrap .palette.harbor-palette { gap: 2px; }
+  .harbor-palette .paint-box { flex: 0 0 308px; }
+  .harbor-palette .brush-tools { flex: 1 1 220px; min-width: 220px; gap: 0; }
+  .harbor-palette .brush-menu,.draw-wrap .harbor-palette .btn { padding: 1px; width: 44px; }
+  .harbor-palette .brush-menu {
+    appearance: none; -webkit-appearance: none;
+    text-align: center; text-align-last: center;
+    background: linear-gradient(135deg,transparent 50%,#93613b 51%) right 4px bottom 4px/6px 6px no-repeat,#fffaf0;
+  }
+}
+@media (min-width: 800px) {
+  .draw-wrap .palette.harbor-palette { flex-wrap: nowrap; }
+  .harbor-palette .paint-box,.harbor-palette .brush-tools { width: 49%; }
+}
+
+/* 结算页保留的纸本回放 */
+.voyage-review { display:flex;flex-direction:column;align-items:center;gap:8px;width:100%; }
+.voyage-review .voyage-tabs { display:flex;justify-content:center;gap:5px;width:100%; }
+.voyage-tabs button {
+  border-radius: 10px;
+  background: #fff7de;
+  color: #31544c;
+  border: 1px solid #bca577;
+  box-shadow: 0 2px #c39b61;
+  min-height: 44px;
+  min-width: 44px;
+  padding: 0 10px;
+  font-weight: 700;
+}
+.voyage-tabs button[aria-pressed=true] { background:#215346;color:#fff6da; }
+.voyage-review canvas {
+  display: block;
+  width: 100%;
+  max-width: 384px;
+  max-height: 50vh;
+  height: auto;
+  border-radius: 11px;
+  object-fit: contain;
+  background: #fffbee;
+  box-shadow: 0 1px 0 #ac854f, 0 4px 0 #e6cca0;
+}
+.voyage-review.gallery-playback canvas { width:76%; }
+
+/* 航海图、涂蜡木桥与铜轴 */
+.game .bridge-info { flex:none;min-height:44px;padding:0 4px 0 9px; }
+.bridge-info .atlas-open {
+  min-width:44px;min-height:44px;color:#fff6d8;
+  background:linear-gradient(#3b7468,#215347);border:1px solid #e5cc95;
+  border-radius:10px;box-shadow:inset 0 -3px 0 #162f40aa;
+  font-weight:700;letter-spacing:.05em;
+}
+.sea-atlas {
+  position:absolute;left:0;right:0;top:0;bottom:0;z-index:6;
+  color:#fff2cf;background:linear-gradient(122deg,#10363bea,#215441f5);
+  display:flex;align-items:center;justify-content:center;flex-direction:column;
+  gap:8px;padding:10px 5px;
+}
+.sea-atlas .atlas-print { min-height:0;display:flex;justify-content:center;max-height:73%;width:100%; }
+.sea-atlas .atlas-print canvas { height:100%;width:100%;max-width:620px;object-fit:contain;background:none;box-shadow:none; }
+.sea-atlas .voyage-tabs { display:flex;gap:6px; }
+.sea-atlas .voyage-tabs button:disabled { opacity:.6; }
+.sea-atlas .voyage-tabs button:nth-child(2) { background:#ffcf87; }
+.bridge-stage .bridge-cell:not(.sea) {
+  background-image:linear-gradient(145deg,#fff9cc54,transparent 38%,#311f341c),
+    repeating-linear-gradient(171deg,#fffad533 0 1px,transparent 1px 7px,#ad743a30 8px 9px),
+    radial-gradient(ellipse at 48% 24%,var(--paint) 12%,var(--grain));
+  box-shadow: inset 0 0 0 1px #fff2bac2,inset 0 4px #fff9bd40,inset 0 -4px 0 #5c302926,0 3px var(--rail),0 6px 4px #071a3280;
+}
+.bridge-cell .bridge-track { left:0;right:0;top:0;bottom:0; }
+.bridge-cell .bridge-track:after {
+  left:32%;top:32%;right:32%;bottom:32%;
+  background-image:radial-gradient(circle at 43% 39%,#fff4ce 0 5%,#ffd785 8%,#ac6328 21%,#68351e 24%,transparent 29%),
+    radial-gradient(circle,transparent 50%,#5b3224aa 54%,#ffe4a7 62%,#734a25 67%,transparent 68%);
+}
+.bridge-stage .bridge-board .bridge-cell.is-lit { outline:1px solid #ffe67c; }
+.bridge-stage .bridge-flow,.ring-stage canvas { left:0;right:0;top:0;bottom:0; }
+@media (max-height:420px) and (orientation:landscape) {
+  .game[data-game='starbridge'] .table-note {
+    position:absolute;bottom:10px;right:60px;width:19%;max-width:176px;z-index:1;
+    color:#fff3d5;text-shadow:0 1px 2px #103146;pointer-events:none;
+    line-height:1.4;padding:4px;background:#0f333db0;border-radius:8px;
+  }
+  .game[data-game='starbridge'] .bridge-stage:has(.sea-atlas:not([hidden])) + .table-note { display:none; }
+}

@@ -3,7 +3,7 @@ import {createCountdown, createHud, createLoop} from '../../core/gamekit.js'
 import {createTurnInput} from '../../core/turn-input.js'
 import {createState, roleAt, aimAt, powerAt, applyShot, courseFor} from './logic.js'
 import {botShot} from './bot.js'
-import {createLane, targetIndex, FLIGHT_MS, REPLAY_MS, ringPrint} from './view.js'
+import {createLane, targetIndex, FLIGHT_MS, REPLAY_MS, ringPrint, reviewRings} from './view.js'
 
 export function createInitial(ctx) {
   const room = ctx.room()
@@ -180,7 +180,8 @@ export function mount(container, ctx) {
       if (!feedback || feedback.landed) hud.setRoleScores(next.score)
       updateHud()
     },
-    postcard: () => ringPrint(state),
+    postcard: () => ringPrint(state,ctx.role),
+    review: () => reviewRings(state,ctx.role),
     onAction: input.receive,
     destroy() {
       input.destroy()

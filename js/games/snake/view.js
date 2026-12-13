@@ -52,7 +52,21 @@ function garden(width, height) {
       }
     }
   }
-  ctx.strokeStyle = '#519779'
+  // 棋盘边是烤饼和奶霜，糖针只落在边缘，保持可吃的糖果容易辨认。
+  ctx.strokeStyle = '#99502d'
+  ctx.lineWidth = 0.28
+  ctx.strokeRect(0, 0, COLS, ROWS)
+  for (let j = 0; j < 4; j++) {
+    for (let i = 0; i < COLS; i++) {
+      disc(ctx, i + 0.5, -0.21, 0.53, '#b767389c')
+      disc(ctx, i + 0.5, -0.22, 0.47, '#ffebda')
+      ctx.fillStyle = ['#ee9572', '#67aca3', '#d1a44c'][i % 3]
+      ctx.fillRect(i + 0.39, 0.14, 0.22, 0.06)
+    }
+    ctx.translate(COLS, 0)
+    ctx.rotate(Math.PI / 2)
+  }
+  ctx.strokeStyle = '#a46943'
   ctx.lineWidth = 0.16
   ctx.strokeRect(0.08, 0.08, COLS - 0.16, ROWS - 0.16)
   ctx.setLineDash([0.52, 0.48])
@@ -63,23 +77,38 @@ function garden(width, height) {
 }
 
 function fruit(ctx, x, y, purple, time) {
-  const bounce = Math.sin(time * 0.0045 + x) * 0.04
-  disc(ctx, x, y + 0.12, 0.43, '#3d784648')
+  const bounce = Math.sin(time * 0.0055 + x) * 0.057
+  disc(ctx, x, y + 0.12, 0.45, '#3d78464b')
   y += bounce
-  const shade = purple ? '#883679' : '#a83f34'
-  const color = purple ? '#e96abc' : '#ff6355'
-  disc(ctx, x, y + 0.04, 0.395, color, shade)
-  disc(ctx, x, y - 0.035, 0.327, purple ? '#fa7ed7' : '#ff8160')
-  disc(ctx, x - 0.13, y - 0.087, 0.114, '#fff7c7')
-  disc(ctx, x + 0.165, y + 0.15, 0.046, '#fff7c7')
-  ctx.fillStyle = '#38804c'
+  const shade = purple ? '#722458' : '#a22c39'
+  const color = purple ? '#d62f93' : '#fa414d'
+  ctx.save()
+  ctx.translate(x, y)
+  ctx.rotate(purple ? -0.45 : 0.35)
   ctx.beginPath()
-  ctx.ellipse(x + 0.12, y - 0.33, 0.21, 0.105, -0.56, 0, Math.PI * 2)
+  for (const side of [-1, 1]) {
+    ctx.moveTo(0, 0)
+    ctx.lineTo(side * 0.55, -0.27)
+    ctx.lineTo(side * 0.5, -0.02)
+    ctx.lineTo(side * 0.55, 0.25)
+    ctx.closePath()
+  }
+  ctx.strokeStyle = shade
+  ctx.lineWidth = 0.07
+  ctx.stroke()
+  ctx.fillStyle = '#ffcb69'
   ctx.fill()
-  ctx.fillStyle = '#246447'
+  disc(ctx, 0, 0, 0.4, color, shade)
+  ctx.strokeStyle = '#fff6bd'
+  ctx.lineWidth = 0.085
   ctx.beginPath()
-  ctx.ellipse(x - 0.1, y - 0.35, 0.14, 0.075, 0.5, 0, Math.PI * 2)
-  ctx.fill()
+  for (let i = 0; i <= 32; i++) {
+    const a = i * 0.35
+    ctx.lineTo(i * Math.cos(a) / 97, i * Math.sin(a) / 97)
+  }
+  ctx.stroke()
+  disc(ctx, -0.135, -0.18, 0.073, '#fffde5')
+  ctx.restore()
 }
 
 function drawSnake(ctx, role, snake, motion, progress, growth, opening) {
@@ -118,16 +147,21 @@ function drawSnake(ctx, role, snake, motion, progress, growth, opening) {
     const cx = mix(from[0], tx, progress)
     const cy = mix(from[1], ty, progress)
     const tint = role === 'host' ? '#a5e4fe' : '#ffd173'
-    const radius = i === cells.length - 1 ? 0.34 : 0.41
+    const swelling = growth < 1 ? Math.max(0, 1 - Math.abs(i - growth * Math.min(6, cells.length))) : 0
+    const radius = (i === cells.length - 1 ? 0.34 : 0.41) + swelling * 0.086
     disc(ctx, cx, cy, radius, i % 2 ? tint : COLORS[role], EDGE[role])
+    disc(ctx, cx, cy - 0.08, radius * 0.75, '#fffaf334')
+    ctx.strokeStyle = '#ffffff7a'
+    ctx.lineWidth = 0.052
+    ctx.beginPath()
+    ctx.arc(cx, cy, radius * 0.79, 0.21, 1.68)
+    ctx.stroke()
     disc(ctx, cx - 0.11, cy - 0.15, 0.098, '#fffde2')
     disc(ctx, cx + 0.064, cy - 0.19, 0.046, '#fffde2')
   }
 
   // 吃到时果屑向蛇头聚拢，隆起沿着身体向后传。
   if (growth < 1) {
-    const wave = Math.floor(growth * Math.min(5, cells.length))
-    if (wave > 0) disc(ctx, cells[wave][0], cells[wave][1], 0.45, COLORS[role], EDGE[role])
     if (growth < 0.6) {
       const radius = 1.5 - growth * 2.35
       for (let i = 0; i < 7; i++) {
@@ -137,10 +171,14 @@ function drawSnake(ctx, role, snake, motion, progress, growth, opening) {
     }
   }
 
-  disc(ctx, hx, hy, growth < 0.4 ? 0.62 : 0.51, COLORS[role], EDGE[role])
+  const chew = growth < 0.7 ? Math.sin(growth * 4 * Math.PI) ** 2 : 0
+  const radius = 0.52 + chew * 0.085
+  disc(ctx, hx, hy, radius, COLORS[role], EDGE[role])
+  disc(ctx, hx - 0.08, hy - 0.09, radius * 0.78, '#fffde834')
+  disc(ctx, hx - 0.27, hy - 0.27, 0.079, '#ffffffbc')
   if (alive && growth < 0.55) {
-    disc(ctx, hx + dx * 0.42, hy + dy * 0.42, 0.15, '#892c38', '#822534')
-    disc(ctx, hx + dx * 0.48, hy + dy * 0.48, 0.075, '#ffb3a3')
+    disc(ctx, hx + dx * 0.42, hy + dy * 0.42, 0.06 + chew * 0.11, '#892c38', '#822534')
+    disc(ctx, hx + dx * 0.48, hy + dy * 0.48, 0.035 + chew * 0.045, '#ffb3a3')
   }
   for (const side of [-1, 1]) {
     disc(ctx, hx - dx * 0.125 - dy * side * 0.3, hy - dy * 0.125 + dx * side * 0.3,
@@ -181,6 +219,21 @@ function drawSnake(ctx, role, snake, motion, progress, growth, opening) {
       ctx.lineTo(ax - dx * 0.3, hy + 0.32)
       ctx.stroke()
     }
+  }
+  if (crash) {
+    const [px, py] = inBounds(...crash) ? crash : cells[0]
+    ctx.save()
+    ctx.translate(px, py)
+    ctx.lineWidth = 0.11
+    ctx.strokeStyle = '#f46a32'
+    for (let i = 0; i < 8; i++) {
+      ctx.rotate(Math.PI / 4)
+      ctx.beginPath()
+      ctx.moveTo(0.72, 0)
+      ctx.lineTo(i % 2 ? 1.02 : 1.32, 0)
+      ctx.stroke()
+    }
+    ctx.restore()
   }
   if (crash && inBounds(...crash)) {
     disc(ctx, crash[0], crash[1], 0.34, '#fbde7a', '#943c2d')

@@ -185,3 +185,31 @@ test('房主选场地，重赛轮换，旧客户端只取基础场地和三张�
     assert.equal(host.state.coopLevel, 3)
   } finally { await host.leave() }
 })
+
+test('长局后按本次失联时长重试，每次成功回房恢复预算，握手和刚换线期间不拆连接',async t=>{
+  useFreshNetwork(t)
+  const g=await Session.join({roomId:'lost~host'})
+  try {
+    g.net.profile.get=()=>({ready:false})
+    g.joinedAt=Date.now()-300000
+    g.strategyChanges=2
+    for(let i=0;i<2;i++){
+      g.net.users.host={roles:['admin']}
+      g.onUserJoin({userId:'host'})
+      g.onRoomState({hostId:'host',phase:'lobby',ticket:i,game:'gomoku'})
+      delete g.net.users.host
+      g.onUserLeave({userId:'host'})
+      assert.equal(g.needsJoinRetry,false)
+      g.lostAt-=20000
+      g.net.isNegotiating=true
+      assert.equal(g.needsJoinRetry,false)
+      g.net.isNegotiating=false
+      g.switchedAt=Date.now()
+      assert.equal(g.needsJoinRetry,false)
+      g.switchedAt-=8000
+      assert.equal(g.needsJoinRetry,true)
+      g.retried=true
+      assert.equal(g.needsJoinRetry,false)
+    }
+  }finally{await g.leave()}
+})

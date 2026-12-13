@@ -5,6 +5,9 @@ const DEFAULTS = {
   avatar: '🦊',
   sound: true,
   surf: false,
+  music: false,
+  chime: false,
+  fire: false,
   haptics: true,
   reduceMotion: null,
   hostRooms: []
@@ -45,8 +48,9 @@ export const store = {
     const s = read()
     const previous = s.hostRooms.find((item) => item.id === roomId)
     const progress = state
-      ? {round: state.round, scores: state.scores, first: state.first, coopLevel: state.coopLevel || 0, variant: state.variant || 0,
+      ? {round: state.round, scores: state.scores, first: state.first, coopLevel: state.coopLevel || 0, variant: state.variant || 0, checkpoint: state.checkpoint || 0, tideStats:state.tideStats || null,
           shelf: state.shelf || {}, recent: state.recent || null, settled: state.phase === 'roundEnd',
+          ticket: state.ticket, empty: Boolean(state.empty), party: state.party || null, lastParty: state.lastParty || null,
           finished: state.phase === 'matchEnd', cleared: state.winner === 'team-win', contentVersion: state.contentVersion}
       : previous?.game === game ? previous.progress : undefined
     if (previous?.game === game && JSON.stringify(previous.progress) === JSON.stringify(progress)) return

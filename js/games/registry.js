@@ -1,5 +1,37 @@
 // 游戏注册表：大厅卡片与房间内切换都用它
 export const GAMES = {
+  tide: {
+    id:'tide', name:'潮汐历险记', category:'合作解谜', tag:'冒险', hasBot:true, cooperative:true,
+    desc:'小狐爬上高台，水獭潜进水里，合力开启通往右岸的门。',
+    chapters:['晨光海岸','风车森林','珊瑚洞穴','沉船遗迹','星光瀑布','灯塔之巅'],
+    load:()=>import('./tide/index.js')
+  },
+  jelly: {
+    id:'jelly', name:'软糖大乱斗', category:'动作技巧', tag:'派对', hasBot:true,
+    desc:'冲撞或近身抓投，把对手送出平台三次。90 秒后比分高的一方赢。',
+    load:()=>import('./jelly/index.js')
+  },
+  cafe: {
+    id:'cafe', name:'海滨小食堂', category:'合作解谜', tag:'经营', hasBot:true, cooperative:true,
+    desc:'两份订单分头做，取材、加工、装盘、出餐，三分钟赚够 800 贝币。',
+    load:()=>import('./cafe/index.js')
+  },
+  lake: {
+    id:'lake', name:'月光钓友', category:'聚会益智', tag:'休闲', hasBot:true, cooperative:true,
+    desc:'轻点抛竿，有鱼时按住收线，张力太高要松手，大鱼一起钓。',
+    load:()=>import('./lake/index.js')
+  },
+  volley: {
+    id:'volley', name:'海獭沙滩排球', category:'动作技巧', tag:'竞技', hasBot:true,
+    desc:'向落点移动起跳，靠近排球时按扣球，把球打到对方沙地上。',
+    load:()=>import('./volley/index.js')
+  },
+  beacon: {
+    id:'beacon', name:'灯塔密语', category:'合作解谜', tag:'推理', hasBot:false, cooperative:true,
+    desc:'把你看见的线索告诉伙伴，用对方的线索解开自己的机关。',
+    chapters:['群星航线','旗语密码','镜面折光','潮汐时刻','黄铜齿轮','终夜灯号'],
+    load:()=>import('./beacon/index.js')
+  },
   starbridge: {
     id: 'starbridge',
     name: '星桥搭档',
@@ -119,6 +151,12 @@ export const GAMES = {
 }
 
 const editions = {
+  tide:['潮汐森林','3–5 分钟','点一下让狐狸跳过小溪。'],
+  jelly:['糖果乐园','90 秒','轻点软糖，试试弹性。',['摇晃轮船','甜甜圈工厂','融化冰川','云端弹床']],
+  cafe:['海滨餐厅','3 分钟','按顺序点几次，叠出一个汉堡。',['汉堡店','寿司屋','甜品铺']],
+  lake:['月光湖畔','自由时长','点水面，看看谁来咬钩。',['自由垂钓','三分钟挑战']],
+  volley:['落日沙滩','2–3 分钟','点击沙滩，试着把球顶起来。',['快速五分','经典十一分','趣味道具赛']],
+  beacon:['神秘灯塔','5–10 分钟','轻点灯塔，改变信号。'],
   starbridge: ['星空群岛', '3–6 分钟', '转动太阳桥片，给航线接上下一段。'],
   rings: ['海滨游乐场', '2 分钟', '按住蓄力，松手把木环投向靶心。', ['海湾码头', '青竹庭院', '落日沙丘']],
   gomoku: ['午后木棋桌', '5–10 分钟', '在交点落子，试着连成一条直线。'],
@@ -135,6 +173,12 @@ for (const [id, [theme, duration, demo, options]] of Object.entries(editions)) {
   Object.assign(GAMES[id], {theme, duration, demo, options})
 }
 
+export const TOWN_IDS = ['tide','jelly','cafe','lake','volley','beacon']
+for (const id of TOWN_IDS) {
+  Object.assign(GAMES[id], {town:true, matchTarget:1, landscape:['tide','jelly','volley'].includes(id),
+    realtime:id!=='beacon', scene:'./art/box-'+id+'.webp'})
+}
+export const availableGames = town => GAME_LIST.filter(game=>town || !game.town)
 export const GAME_LIST = Object.values(GAMES)
 
 export function isGameId(id) {

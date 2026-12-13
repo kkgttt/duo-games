@@ -1,7 +1,8 @@
-import {NetRoom, ACTION_NAMES, STRATEGIES, LOOPBACK_PREVIEW} from './net.js'
+import {NetRoom, ACTION_NAMES, STRATEGIES, LOOPBACK_PREVIEW, strategyAt} from './net.js'
+import {playable, selectParty, settleParty, recoverParty} from './harbor.js'
 import {refreshTurnConfig, getTurnStatus, getTurnExpiry, maybeRenewTurn, applyTurnServers} from './turn.js'
 import {BOT_LEVELS, BOT_PROFILE, createBotId, createBotStore} from './bot.js'
-import {store} from './storage.js'
+import {store, AVATARS} from './storage.js'
 import {LEVELS as BRIDGE_LEVELS} from '../games/starbridge/logic.js'
 import {GAMES, isGameId} from '../games/registry.js'
 import {audio} from './audio.js'
@@ -10,9 +11,6 @@ import {haptics} from './haptics.js'
 import {el, toast, modal, confirmDialog} from './ui.js'
 
 export const COUNTDOWN_MS = 3200
-
-// 信令策略轮换的时间片长度：两端按同一时间片选同一种公共中继
-const STRATEGY_SLOT_MS = 12000
 
 const CODE_ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'
 
@@ -52,16 +50,51 @@ function resultPhase(st) {
 }
 
 // 只保存结算后的进度及配置，聊天、猜词和画布不写入进度。
+function tideStats(checkpoint, stats) {
+  if (![1,2].includes(checkpoint)) return null
+  return {shells: checkpoint === 2 && stats?.shells === 1 ? 1 : 0,
+    saves: Number.isSafeInteger(stats?.saves) && stats.saves >= 0 ? stats.saves : 0}
+}
+
 function resume(st) {
-  const coopLevel = st.game === 'starbridge' && st.winner === 'team-win'
-    ? ((st.coopLevel || 0) + 1) % (st.contentVersion === 2 ? BRIDGE_LEVELS.length : 3) : st.coopLevel || 0
+  const levels = st.game === 'starbridge' ? (st.contentVersion === 2 ? BRIDGE_LEVELS.length : 3) : GAMES[st.game]?.chapters?.length
+  const clear = levels && st.winner === 'team-win'
+  const coopLevel = clear ? ((st.coopLevel || 0) + 1) % levels : st.coopLevel || 0
   const cycle = resultPhase(st) && st.contentVersion === 2 && ['rings', 'memory'].includes(st.game)
   return {
     round: st.phase === 'matchEnd' ? 1 : st.round + (resultPhase(st) ? 1 : 0),
     scores: st.phase === 'matchEnd' ? {host: 0, guest: 0} : st.scores,
     recent: st.phase === 'matchEnd' ? st.scores : st.recent || null,
-    first: st.first, coopLevel, variant: cycle ? ((st.variant || 0) + 1) % 3 : st.variant || 0
+    first: st.game === 'volley' && resultPhase(st) ? (st.first === 'guest' ? 'host' : 'guest') : st.first,
+    coopLevel, ...(st.game === 'tide' ? {checkpoint: clear ? 0 : st.checkpoint||0,
+      tideStats: clear ? null : tideStats(st.checkpoint, st.tideStats)} : {}),
+    variant: cycle ? ((st.variant || 0) + 1) % 3 : st.variant || 0
   }
+}
+
+function gameDefaults(game) {
+  return {round: 1, scores: {host: 0, guest: 0}, first: 'host',
+    coopLevel: 0, checkpoint: 0, variant: preferences(game), recent: null}
+}
+
+// 进入小聚时留一份普通桌进度。三局独立计分，不将小游戏的胜负计入普通场次。
+function startItem(st, party) {
+  const game = party.games[party.results.length]
+  const shelf = st.party.stage === 'review' && !st.empty
+    ? {...st.shelf, [st.game]: resume(st)} : st.shelf
+  const saved = shelf[game] || gameDefaults(game)
+  return {...st, ...gameDefaults(game), tideStats:null, first: saved.first, variant: game==='lake'?1:saved.variant, coopLevel: saved.coopLevel,
+    shelf, party, game, empty: false, phase: 'lobby', matchTarget: 1, winner: null, note: '', startedAt: 0, endedAt: 0}
+}
+
+function restoreTable(st) {
+  const p = st.party
+  const lastParty = p?.results.length ? {...p, stage: 'done', votes: {}} : st.lastParty
+  if (!p || !['active','break','done'].includes(p.stage)) return {...st, lastParty, party: null}
+  const game = p.origin || 'gomoku'
+  const saved = p.origin && st.shelf?.[game] || gameDefaults(game)
+  return {...st, checkpoint:0, tideStats:null, ...saved, game, lastParty, empty: !p.origin, party: null, phase: 'lobby',
+    matchTarget: target(game, saved.variant), winner: null, note: '', startedAt: 0, endedAt: 0}
 }
 
 export class Session {
@@ -82,6 +115,12 @@ export class Session {
     this.modules = new Map()
     this.lastRoom = null
     this.joinedAt = Date.now()
+    this.lostAt = 0
+    this.retried = false
+    this.switchedAt = 0
+    this.swapSeen = new Set()
+    this.pendingSwap = null
+    this.swapTimer = 0
     this.countdownTimer = 0
     this.pinnedStrategy = pinnedStrategy
     this.switching = false
@@ -131,28 +170,34 @@ export class Session {
     return s
   }
 
-  static async host({game, roomId, identity, strategy, local}) {
+  static async host({game, roomId, identity, strategy, local, empty = false}) {
     const savedGame = roomId && store.hostRoomGame(roomId)
     const savedProgress = roomId && store.hostRoomProgress(roomId)
     const net = local || await NetRoom.open({mode: 'host', baseCode: randomCode(), roomId, identity, strategy})
     const session = new Session(net, {pinnedStrategy: strategy})
     await session.publishProfile()
     const restored = net.roomState.get()
-    const gameId = [game, savedGame, restored?.game].find(isGameId) || 'gomoku'
+    const gameId = empty ? 'gomoku' : [game, savedGame, restored?.game].find(isGameId) || 'gomoku'
     let progress = (gameId === savedGame && savedProgress) ||
       (restored?.v === 1 && restored.game === gameId ? restored : null)
     const shelf = savedProgress?.shelf || {}
-    if (progress?.finished || progress?.cleared || progress?.settled) {
+    const party = recoverParty(progress?.party)
+    const lastParty = recoverParty(savedProgress?.lastParty)
+    const pending = Boolean(empty || progress?.empty)
+    if (!party && (progress?.finished || progress?.cleared || progress?.settled)) {
       progress = resume({...progress, game: gameId, winner: progress.cleared ? 'team-win' : '',
         phase: progress.finished ? 'matchEnd' : 'roundEnd'})
     }
     progress = progress || shelf[gameId]
     if (roomId) await net.gameState.set(null)
     await net.roomState.set({
-      v: 1, cabin: 3, ticket: Date.now(), shelf, recent: progress?.recent || null,
+      v: 1, cabin: 3, harbor: false, town: false, empty: pending, party, lastParty,
+      ticket: Math.max(Date.now(), (savedProgress?.ticket || 0) + 1), shelf, recent: progress?.recent || null,
       phase: 'lobby',
       game: gameId,
       coopLevel: progress?.coopLevel || 0,
+      checkpoint: gameId === 'tide' && [1,2].includes(progress?.checkpoint) ? progress.checkpoint : 0,
+      tideStats: gameId === 'tide' ? tideStats(progress?.checkpoint, progress?.tideStats) : null,
       variant: progress?.variant ?? preferences(gameId),
       contentVersion: 2,
       round: progress?.round || 1,
@@ -165,8 +210,9 @@ export class Session {
       winner: null,
       note: '',
       endedAt: 0,
-      matchTarget: target(gameId, progress?.variant ?? preferences(gameId))
+      matchTarget: party?.stage === 'active' ? 1 : target(gameId, progress?.variant ?? preferences(gameId))
     })
+    await session.syncPeer()
     return session
   }
 
@@ -182,7 +228,7 @@ export class Session {
 
   async publishProfile() {
     const name = (store.get('name') || '').trim() || '玩家'
-    await this.net.profile.set({name, avatar: store.get('avatar') || '🦊', contentVersion: 2, cabin: 3, ready: false})
+    await this.net.profile.set({name, avatar: store.get('avatar') || '🦊', contentVersion: 2, cabin: 3, harbor: true, town: true, tableRev: 51, ready: false})
   }
 
   /* ---------- 派生数据 ---------- */
@@ -256,14 +302,14 @@ export class Session {
 
   /** 房主添加人机：占客人座位、自动准备；真实朋友进来时会自动让位 */
   addBot({level = 'normal'} = {}) {
-    if (!this.isHost || !GAMES[this.state?.game]?.hasBot) return false
+    if (!this.isHost || this.state?.empty || this.state?.party || !GAMES[this.state?.game]?.hasBot) return false
     if (this.bot) return true
     if (this.hasRealPeer()) {
       toast('房间里已经有人了，不能再加人机')
       return false
     }
     const id = createBotId()
-    this.bot = {id, level: BOT_LEVELS.some((item) => item.id === level) ? level : 'normal', store: createBotStore(id)}
+    this.bot = {id, level: (level==='easy' && this.state?.game==='volley') || BOT_LEVELS.some((item) => item.id === level) ? level : 'normal', store: createBotStore(id)}
     this.status = this.computeStatus()
     audio.play('join')
     this.emit()
@@ -272,6 +318,7 @@ export class Session {
 
   removeBot({silent = false} = {}) {
     if (!this.bot) return false
+    this.cancelSwap()
     this.bot.store.clear()
     this.bot = null
     this.botBrain = null
@@ -283,7 +330,7 @@ export class Session {
   }
 
   setBotLevel(level) {
-    if (!this.bot || !BOT_LEVELS.some((item) => item.id === level)) return
+    if (!this.bot || !(this.state?.game==='volley' && level==='easy') && !BOT_LEVELS.some((item) => item.id === level)) return
     this.bot.level = level
     this.emit()
   }
@@ -368,6 +415,7 @@ export class Session {
         this.emit()
         break
       case 'profile':
+        this.syncPeer()
         this.emit()
         break
       case 'userjoin':
@@ -388,7 +436,10 @@ export class Session {
       this.emit()
       return
     }
+    if (prev?.ticket !== next.ticket || prev?.game !== next.game || next.phase !== 'lobby' ||
+        next.votes?.guest || next.votes?.host) this.cancelSwap()
     this.lastRoom = next
+    if (!this.isHost && this.otherId && !this.hostLeft) this.retried = false
     if (this.isHost && !this.net.local && next.v === 1 && isGameId(next.game)) {
       store.rememberHostRoom(this.net.roomId, next.game, next)
     }
@@ -413,18 +464,20 @@ export class Session {
     return 'connected'
   }
 
-  /** 进入房间后过了多久（毫秒） */
+  /** 本次等待时长。每次失联单独计时。 */
   get elapsed() {
-    return Date.now() - this.joinedAt
+    return Date.now() - (this.lostAt || this.joinedAt)
   }
 
   get needsJoinRetry() {
-    return !this.isHost && !this.switching && !this.net.isNegotiating && !this.otherId && this.elapsed > 15000 && !this.strategyChanges
+    return !this.isHost && !this.retried && !this.switching && !this.net.isNegotiating && !this.otherId &&
+      this.elapsed > 15000 && Date.now() - this.switchedAt > 5000
   }
 
   /** 房主把房间与对局状态再广播一次：给后加入、或第一次同步没赶上的客人 */
   async republish() {
     if (!this.isHost) return
+    await this.syncPeer()
     const st = this.state || this.lastRoom
     if (st) await this.net.roomState.set({...st})
     const game = this.net.gameState.get()
@@ -462,8 +515,7 @@ export class Session {
    * 时钟用服务器时间校准过，避免两台设备系统时间差太多导致永远对不上。
    */
   strategySlot() {
-    const slot = Math.floor((Date.now() + this.timeOffset) / STRATEGY_SLOT_MS)
-    return STRATEGIES[((slot % STRATEGIES.length) + STRATEGIES.length) % STRATEGIES.length]
+    return strategyAt(Date.now() + this.timeOffset)
   }
 
   /** 用服务器时间校准本地时钟（只影响信令轮换的时间片计算） */
@@ -503,7 +555,7 @@ export class Session {
   }
 
   async switchStrategy(next, options = {}) {
-    if (this.switching) return
+    if (this.switching || this.net.isNegotiating || this.closed) return
     if (next === this.net.strategy && !options.force) return
     this.switching = true
     // 切换前先把权威状态记下来：换到新房间后里面是空的，必须由房主重新写回去
@@ -513,11 +565,12 @@ export class Session {
       const changed = await this.net.switchStrategy(next, options)
       if (!changed) return
       this.strategyChanges += 1
+      this.switchedAt = Date.now()
       this.peerSince = 0
       this.latency = null
       await this.publishProfile()
       if (this.isHost) {
-        if (roomBefore) await this.net.roomState.set({...roomBefore})
+        if (roomBefore) await this.net.roomState.set({...this.lastRoom || roomBefore})
         if (gameBefore) await this.net.gameState.set({...gameBefore})
       }
       this.status = this.computeStatus()
@@ -539,6 +592,9 @@ export class Session {
     }
     if (userId && userId !== this.selfId) {
       this.hostLeft = false
+      this.lostAt = 0
+      this.turnRetryDone = false
+      if (this.state) this.retried = false
       this.resyncAsked = false
       if (this.error?.code === 'peer-connect-failed' || this.error?.code === 'relay-failed') this.error = null
       audio.play('join')
@@ -566,15 +622,18 @@ export class Session {
     this.lastPeerAt = Date.now()
     this.peerSince = 0
     this.viaRelay = null
+    this.cancelSwap()
     audio.play('leave')
     if (this.isHost) {
       const st = this.state
       if (st && st.phase !== 'lobby') this.resetToLobby('对方离开了房间，本局已结束')
       else {
-        if (st) this.net.roomState.set(p => ({...p, votes: null, ticket: p.ticket + 1}))
+        if (st) this.net.roomState.set(p => ({...p, guestId: null, harbor: false, party: recoverParty(p.party),
+          votes: null, ticket: p.ticket + 1}))
         toast('对方离开了房间')
       }
     } else if (!this.hostId || userId === this.hostId) {
+      if (!this.hostLeft) this.lostAt = Date.now()
       this.hostLeft = true
     } else {
       toast('对方离开了房间')
@@ -603,7 +662,7 @@ export class Session {
     const inRound = Boolean(st && (st.phase === 'countdown' || st.phase === 'playing'))
     if (code === 'peer-connect-failed') {
       // 对局进行中或已经连上对端：不要拆房间、不要整页报错，交给断开/重连逻辑处理
-      if (inRound || this.otherId) {
+      if (inRound || this.otherId || this.net.isNegotiating) {
         toast('与对方的连接不太稳定，正在尝试恢复…', 'bad')
         return
       }
@@ -614,7 +673,7 @@ export class Session {
         if (turn.configured && !turn.ready) {
           refreshTurnConfig()
             .then((servers) => {
-              if (this.hasRealPeer()) return
+              if (this.closed || this.hasRealPeer() || this.net.isNegotiating) return
               if (servers.length) {
                 this.error = null
                 this.switchStrategy(this.net.strategy, {force: true})
@@ -625,7 +684,7 @@ export class Session {
               }
             })
             .catch(() => {
-              if (this.hasRealPeer()) return
+              if (this.closed || this.hasRealPeer() || this.net.isNegotiating) return
               this.error = {code, text}
               this.status = 'error'
               this.emit()
@@ -647,6 +706,12 @@ export class Session {
 
   handleAction(name, data, context) {
     const from = context?.userId
+    if (name === 'gather') {
+      if (this.isHost && from && from === this.otherId && Number.isSafeInteger(data?.ticket)) {
+        this.gather(data.action, data.game, 'guest', data.ticket)
+      }
+      return
+    }
     if (name === 'tablepick') {
       if (this.isHost && from && from === this.otherId && Number.isSafeInteger(data?.ticket)) {
         this.choose(data.game, 'guest', data.ticket)
@@ -662,6 +727,7 @@ export class Session {
       return
     }
     if (name === 'emote' || name === 'chat') {
+      if (!from || from !== this.otherId || this.bot) return
       for (const fn of [...this.listeners]) fn(this, {type: name, data, from})
       return
     }
@@ -681,6 +747,7 @@ export class Session {
   }
 
   onRematch(data) {
+    if (this.state?.party || this.state?.empty) return
     if (data?.type === 'req') {
       if (this.isHost) {
         this.pendingRematch = true
@@ -704,54 +771,93 @@ export class Session {
   /** 这款游戏有先后手吗？现在能不能交换（只在准备阶段）？ */
   canSwapFirst() {
     const st = this.state
-    return Boolean(st && st.phase === 'lobby' && GAMES[st.game]?.hasFirstMover)
+    return Boolean(this.otherId && playable(st) && st.phase === 'lobby' && !this.hasProposal &&
+      !this.starting && !this.choosing && GAMES[st.game]?.hasFirstMover)
   }
 
-  /** 发起交换请求；对方同意后由房主统一执行 */
+  get tableRev() {
+    return this.net.profile.getAll()?.[this.otherId]?.tableRev || 0
+  }
+
+  cancelSwap() {
+    this.pendingSwap?.dismiss?.()
+    clearTimeout(this.swapTimer)
+    this.swapTimer = 0
+    this.pendingSwap = null
+  }
+
+  swapMatches(req) {
+    return this.pendingSwap === req && this.canSwapFirst() && req.peer === this.otherId &&
+      req.ticket === this.state.ticket && req.game === this.state.game
+  }
+
+  trackSwap(request) {
+    this.cancelSwap()
+    this.pendingSwap = request
+    this.swapTimer = setTimeout(() => this.cancelSwap(), 30000)
+  }
+
   requestSwapFirst() {
-    if (!this.canSwapFirst()) return
+    if (!this.canSwapFirst() || this.pendingSwap) return
     audio.play('click')
+    const {game, ticket} = this.state
+    const req = {game,ticket,peer:this.otherId,nonce:randomCode(10),out:true}
+    this.trackSwap(req)
     if (this.bot) {
-      // 人机不用问，直接同意
-      setTimeout(() => this.applySwapFirst('人机同意了，已交换先后手'), 350)
+      clearTimeout(this.swapTimer)
+      this.swapTimer = setTimeout(() => this.applySwapFirst(req,'人机同意了，已交换先后手'), 350)
       return
     }
-    this.net.send('swapfirst', {type: 'req'})
+    this.net.send('swapfirst', {type:'req',game,ticket,nonce:req.nonce})
     toast('已发送交换请求，等对方同意')
   }
 
-  onSwapFirst(data) {
+  onSwapFirst(data, from) {
+    if (!this.canSwapFirst() || !from || from !== this.otherId || this.bot) return
+    const {game,ticket} = this.state
+    // 老版仅返回 ok，仍必须有本桌、本对端的待处理请求。
+    const legacy = this.tableRev < 51 && data?.nonce == null
+    if (!legacy && (data?.ticket !== ticket || data?.game !== game ||
+        typeof data?.nonce !== 'string' || data.nonce.length !== 10)) return
     if (data?.type === 'req') {
-      confirmDialog('交换先后手', '对方想交换先后手，同意吗？', {okLabel: '同意', cancelLabel: '拒绝'}).then((ok) => {
-        if (!ok) {
-          this.net.send('swapfirst', {type: 'res', ok: false})
-          return
-        }
-        // 房主这边直接执行；客人回一个同意，由房主执行
-        if (this.isHost) this.applySwapFirst()
-        this.net.send('swapfirst', {type: 'res', ok: true})
+      const id = ticket + '/' + (data.nonce || 'old')
+      if (this.swapSeen.has(id)) return
+      // 同时发起时只保留房主发出的请求。
+      if (this.pendingSwap && (this.isHost || !this.pendingSwap.out)) return
+      if (this.swapSeen.size >= 64) this.swapSeen.clear()
+      if (!legacy) this.swapSeen.add(id)
+      const req = {game,ticket,peer:from,nonce:data.nonce,out:false}
+      this.trackSwap(req)
+      confirmDialog('交换先后手', '对方想交换先后手，同意吗？', {okLabel:'同意',cancelLabel:'拒绝',onOpen:close=>{req.dismiss=close}}).then(ok => {
+        if (!this.swapMatches(req)) return
+        if (ok && this.isHost) this.applySwapFirst(req)
+        else this.cancelSwap()
+        this.net.send('swapfirst', {type:'res',ok:!!ok,game,ticket,nonce:req.nonce})
       })
     } else if (data?.type === 'res') {
-      if (!data.ok) {
-        toast('对方拒绝了交换先后手', 'bad')
-        return
+      const req = this.pendingSwap
+      if (!req?.out || !this.swapMatches(req) || (!legacy && data.nonce !== req.nonce)) return
+      if (data.ok === true && this.isHost) this.applySwapFirst(req)
+      else {
+        this.cancelSwap()
+        if (!data.ok) toast('对方拒绝了交换先后手','bad')
       }
-      if (this.isHost) this.applySwapFirst()
-      else toast('对方同意了，已交换先后手', 'good')
     }
   }
 
-  applySwapFirst(message = '已交换先后手') {
-    if (!this.isHost || !this.canSwapFirst()) return
-    const next = this.firstMover === 'guest' ? 'host' : 'guest'
-    this.net.roomState.set((p) => ({...p, first: next, ticket: p.ticket + 1, votes: null}))
-    toast(message, 'good')
+  applySwapFirst(req, message = '已交换先后手') {
+    if (!this.isHost || !req || !this.swapMatches(req)) return
+    this.cancelSwap()
+    this.net.roomState.set(p => p.ticket === req.ticket && p.game === req.game && p.phase === 'lobby'
+      ? {...p, first: p.first === 'guest' ? 'host' : 'guest', ticket:p.ticket+1, votes:null} : p)
+    toast(message,'good')
     audio.play('ready')
   }
 
   /* ---------- 房主操作 ---------- */
 
   async setReady(ready) {
+    if (ready && (!playable(this.state) || this.state.phase !== 'lobby')) return
     await this.net.profile.set((p) => ({...p, ready: Boolean(ready), readyFor: this.state?.ticket}))
     audio.play(ready ? 'ready' : 'click')
   }
@@ -770,14 +876,84 @@ export class Session {
     return !this.otherId || this.net.profile.getAll?.()?.[this.otherId]?.cabin === 3 ? 3 : 0
   }
 
+  // 3.0 仍比较 cabin === 3，新能力单独协商。对局中以 st.harbor 为准。
+  get harbor() {
+    if (this.bot) return true
+    const id = this.otherId
+    return Boolean(id && this.features === 3 && this.net.profile.getAll?.()?.[id]?.harbor === true)
+  }
+
+  get town() {
+    if (this.bot || this.net.local) return true
+    if (!this.isHost) return this.state?.town === true
+    return !this.hasRealPeer() || this.net.profile.getAll?.()?.[this.otherId]?.town === true
+  }
+
+  async syncPeer() {
+    const st = this.state
+    if (!this.isHost || st?.phase !== 'lobby' || !this.hasRealPeer()) return
+    const profile = this.net.profile.getAll?.()?.[this.otherId]
+    // 身份比资料早到很常见，不能把正在同步资料的新版客人判成旧版。
+    if (!profile || (!profile.name && !profile.ready && !profile.contentVersion)) return
+    const harbor = this.harbor
+    const town = this.town
+    const unsupported = !town && (GAMES[st.game]?.town || st.party?.games.some(id=>GAMES[id]?.town) ||
+      GAMES[st.party?.origin]?.town || Object.values(st.votes||{}).some(id=>GAMES[id]?.town))
+    const fallback = unsupported || (!harbor && (st.empty || st.party))
+    if (!fallback && st.harbor === harbor && Boolean(st.town) === town) return
+    await this.net.roomState.set(p => {
+      if (p.phase !== 'lobby' || p.ticket !== st.ticket) return p
+      if (!fallback) return {...p, harbor, town}
+      // 老客户端只认识普通桌，空桌默认翻开五子棋。
+      const plain = restoreTable(p)
+      const legacy = GAMES[plain.game]?.town
+        ? {...plain,...gameDefaults('gomoku'),...plain.shelf?.gomoku,game:'gomoku',
+          shelf:{...plain.shelf,[plain.game]:resume(plain)},matchTarget:GAMES.gomoku.matchTarget}
+        : plain
+      return {...legacy, empty:false, harbor, town, votes:null, ticket:p.ticket+1}
+    })
+  }
+
+  // 小聚只由房主写入状态。每次重掷、换局或撤票都会令上一轮的确认失效。
+  async gather(action, game, role = 'host', ticket = this.state?.ticket) {
+    const st = this.state
+    if (!st || this.bot || this.starting || this.choosing || ticket !== st.ticket ||
+        (st.phase !== 'lobby' && !resultPhase(st))) return
+    const soloExit = this.isHost && role === 'host' && st.party && ['end','close'].includes(action)
+    if (!this.harbor && !soloExit) return
+    if (!this.isHost) return this.net.send('gather', {action, game: game || null, ticket})
+    if (role === 'guest' && !this.hasRealPeer()) return
+    if (action === 'join' && this.hasProposal) return
+    let party = selectParty(st, role, action, game)
+    if (party?.stage === 'active' && st.party?.stage === 'review') {
+      const profiles = this.net.profile.getAll()
+      party = {...party, faces:[this.selfId, this.otherId].map(id => Math.max(0, AVATARS.indexOf(profiles[id]?.avatar)))}
+    }
+    if (party === st.party) return
+    const open = party?.stage === 'active'
+    const close = !party && ['active','break','done'].includes(st.party?.stage)
+    const pending = party?.votes[role] === true
+    const next = open ? startItem(st, party) : party ? {...st, party} : restoreTable(st)
+    await this.net.roomState.set(p => p.ticket === ticket
+      ? {...next, ticket: pending ? ticket : ticket + 1, votes: null} : p)
+    if (open || close) await this.net.gameState.set(null)
+    audio.play(pending ? 'ready' : 'click')
+  }
+
   // 用本轮票号隔离迟到的请求。换游戏时双方都能提议，房主独自等人时可直接选。
   async choose(game, role = 'host', ticket = this.state?.ticket) {
     const st = this.state
-    if (!st || !this.features || this.choosing || ticket !== st.ticket ||
-        (!resultPhase(st) && st.phase !== 'lobby') || (game !== null && !isGameId(game))) return
+    if (!st || st.party || !this.features || this.starting || this.choosing || ticket !== st.ticket ||
+        (!resultPhase(st) && st.phase !== 'lobby') || (game !== null && (typeof game !== 'string' || !isGameId(game)))) return
     if (!this.isHost) return this.net.send('tablepick', {game, ticket})
     if (role === 'guest' && (!this.hasRealPeer() || this.bot)) return
-    if (this.net.local && game && !GAMES[game].hasBot) return
+    if (game && ((!this.town && GAMES[game].town) || (this.net.local && !GAMES[game].hasBot))) return
+    // 准备页明确继续当前游戏，作废之前的票。结算页同名票仍然表示再来一局。
+    if (st.phase === 'lobby' && !st.empty && game === st.game) {
+      if (this.hasProposal) await this.net.roomState.set(p => p.ticket === ticket
+        ? {...p, votes:null, ticket:ticket+1} : p)
+      return
+    }
     const votes = {...st.votes, [role]: game}
     if (game && (!this.hasRealPeer() || this.bot || (votes.host === game && votes.guest === game))) {
       this.choosing = true
@@ -785,7 +961,7 @@ export class Session {
         if (game === st.game && resultPhase(st)) {
           await this.confirmRematch()
           if (this.otherId) await this.start(true)
-        } else if (game !== st.game) {
+        } else if (st.empty || game !== st.game) {
           await this.changeGame(game)
         }
       } finally {
@@ -793,27 +969,35 @@ export class Session {
       }
       return
     }
-    await this.net.roomState.set(p => p.ticket === ticket ? {...p, votes} : p)
+    // 修改或撤销已经发出的提议后，旧提议即使重传也不能替对方确认。
+    const revised = Boolean(st.votes?.[role] && st.votes[role] !== game)
+    await this.net.roomState.set(p => p.ticket === ticket
+      ? {...p, votes, ticket: revised ? ticket + 1 : ticket} : p)
+  }
+
+  get hasProposal() {
+    const st = this.state
+    return Boolean(st?.phase === 'lobby' && (st.votes?.host || st.votes?.guest))
   }
 
   async setVariant(variant) {
     const st = this.state
-    if (!this.isHost || st?.phase !== 'lobby' || this.contentVersion < 2 ||
-        !GAMES[st.game].options?.[variant] || !Number.isInteger(variant) || variant === st.variant ||
+    if (!this.isHost || !playable(st) || st.phase !== 'lobby' || this.contentVersion < 2 ||
+        (st.party && st.game==='lake') || !GAMES[st.game].options?.[variant] || !Number.isInteger(variant) || variant === st.variant ||
         (!this.features && ['airhockey', 'drawguess'].includes(st.game))) return
-    await this.net.roomState.set(p => ({...p, variant, matchTarget: target(p.game, variant), votes: null, ticket: p.ticket + 1}))
+    await this.net.roomState.set(p => ({...p, variant, matchTarget: p.party ? 1 : target(p.game, variant), votes: null, ticket: p.ticket + 1}))
   }
 
   canStart() {
     const st = this.state
-    if (!this.isHost || !st || st.phase !== 'lobby') return false
-    const other = this.players().find((p) => !p.isSelf)
+    if (!this.isHost || this.hasProposal || !playable(st) || st.phase !== 'lobby' || (st.party && !this.harbor)) return false
+    const other = this.players().find((p) => !p.isSelf && p.online)
     return Boolean(other && other.online && other.ready && (!this.features || this.bot ||
       this.net.profile.getAll()?.[other.id]?.readyFor === st.ticket))
   }
 
   async start(agreed = false) {
-    if (this.starting || !this.isHost || this.state?.phase !== 'lobby' || (!agreed && !this.canStart())) return false
+    if (this.starting || this.hasProposal || !this.isHost || !playable(this.state) || this.state.phase !== 'lobby' || (!agreed && !this.canStart())) return false
     this.starting = true
     try {
       return await this.startRound()
@@ -824,20 +1008,22 @@ export class Session {
 
   async startRound() {
     const st = this.state
+    if (this.hasProposal || (!this.town && GAMES[st.game]?.town)) return false
     const mod = await this.loadGame(st.game)
-    if (this.state?.ticket !== st.ticket || !this.otherId) return false
+    if (this.state?.ticket !== st.ticket || !playable(this.state) || !this.otherId || (st.party && !this.harbor)) return false
     const features = this.features
     const variant = this.contentVersion === 2 && (features || !['airhockey','drawguess'].includes(st.game))
       ? st.variant || 0 : 0
     // 上一局的对局模块可能还挂着（结算、准备阶段都没拆）：先拆掉，
     // 免得它收到新一局的状态（换游戏时字段对不上会直接报错）
     this.unmountGame()
-    const startedAt = Date.now() + COUNTDOWN_MS
     await this.net.gameState.set(null)
+    if (this.state?.ticket !== st.ticket || this.hasProposal || !this.otherId) return false
+    const startedAt = Date.now() + COUNTDOWN_MS
     await this.net.roomState.set((p) => ({
       ...p,
       contentVersion: this.contentVersion,
-      variant, features, matchTarget: target(st.game, variant), votes: null, ticket: p.ticket + 1,
+      variant, features, harbor: this.harbor, town: this.town, matchTarget: p.party ? 1 : target(st.game, variant), votes: null, ticket: p.ticket + 1,
       coopLevel: this.contentVersion === 2 ? p.coopLevel || 0 : (p.coopLevel || 0) % 3,
       phase: 'countdown',
       startedAt,
@@ -860,19 +1046,19 @@ export class Session {
 
   /** 房主在准备阶段换游戏 */
   async changeGame(gameId) {
-    if (!this.isHost || !isGameId(gameId)) return
+    if (!this.isHost || !isGameId(gameId) || (GAMES[gameId].town && !this.town)) return
     const st = this.state
-    if (!st || (st.phase !== 'lobby' && !resultPhase(st)) || st.game === gameId) return
+    if (!st || st.party || (st.phase !== 'lobby' && !resultPhase(st)) || (!st.empty && st.game === gameId)) return
     if (this.bot && !GAMES[gameId].hasBot) {
       if (this.net.local) return
       this.removeBot({silent: true})
     }
-    const shelf = {...st.shelf, [st.game]: resume(st)}
-    const saved = shelf[gameId] || {round: 1, scores: {host: 0, guest: 0}, first: 'host',
-      coopLevel: 0, variant: preferences(gameId), recent: null}
+    if (this.bot?.level==='easy' && gameId!=='volley') this.bot.level='normal'
+    const shelf = st.empty ? st.shelf : {...st.shelf, [st.game]: resume(st)}
+    const saved = shelf[gameId] || gameDefaults(gameId)
     await this.net.gameState.set(null)
     await this.net.roomState.set(p => ({
-      ...p, ...saved, game: gameId, shelf, votes: null, ticket: p.ticket + 1,
+      ...p, checkpoint:0, tideStats:null, ...saved, game: gameId, empty: false, shelf, votes: null, ticket: p.ticket + 1,
       contentVersion: this.contentVersion, phase: 'lobby', winner: null, note: '',
       startedAt: 0, endedAt: 0, matchTarget: target(gameId, saved.variant)
     }))
@@ -884,22 +1070,22 @@ export class Session {
     if (!this.isHost) return
     const st = this.state
     if (!st || (st.phase !== 'playing' && st.phase !== 'countdown')) return
-    if (GAMES[st.game]?.cooperative || (st.game === 'drawguess' && st.features === 3 && st.variant === 1)) {
-      if (!['team-win', 'team-loss'].includes(winner)) return
-      await this.net.roomState.set(p => ({...p, phase:'roundEnd', winner, note, endedAt:Date.now()}))
-      return
-    }
-    const scores = {host: st.scores.host, guest: st.scores.guest}
-    if (winner === 'host' || winner === 'guest') scores[winner] += 1
-    const target = st.matchTarget || 2
-    const phase = winner !== 'draw' && scores[winner] >= target ? 'matchEnd' : 'roundEnd'
-    await this.net.roomState.set((p) => ({...p, phase, scores, winner, note, endedAt: Date.now()}))
+    const coop = GAMES[st.game]?.cooperative || (st.game === 'drawguess' && st.features === 3 && st.variant === 1)
+    if (!(coop ? ['team-win', 'team-loss'] : ['host', 'guest', 'draw']).includes(winner)) return
+    await this.net.roomState.set(p => {
+      if (p.ticket !== st.ticket || !['playing', 'countdown'].includes(p.phase)) return p
+      const scores = {...p.scores}
+      if (winner === 'host' || winner === 'guest') scores[winner] += 1
+      const phase = !coop && winner !== 'draw' && scores[winner] >= (p.matchTarget || 2) ? 'matchEnd' : 'roundEnd'
+      return {...p, phase, scores, winner, note, endedAt: Date.now(),
+        party: settleParty(p, winner, note), ticket: p.party ? p.ticket + 1 : p.ticket}
+    })
   }
 
   async confirmRematch() {
     if (!this.isHost) return
     const st = this.state
-    if (!st || !['roundEnd','matchEnd'].includes(st.phase)) return
+    if (!st || st.party || !['roundEnd','matchEnd'].includes(st.phase)) return
     this.pendingRematch = false
     await this.net.gameState.set(null)
     await this.net.roomState.set(p => ({
@@ -916,7 +1102,11 @@ export class Session {
   async resetToLobby(message) {
     if (!this.isHost) return
     await this.net.gameState.set(null)
-    await this.net.roomState.set((p) => ({...p, ...resume(p), votes: null, ticket: p.ticket + 1, phase: 'lobby', winner: null, note: '', startedAt: 0}))
+    await this.net.roomState.set(p => ({
+      ...p, ...(p.party ? {} : resume(p)), party: recoverParty(p.party), guestId: this.otherId,
+      votes: null, ticket: p.ticket + 1, phase: 'lobby', winner: null, note: '', startedAt: 0, harbor: this.harbor
+    }))
+    await this.syncPeer()
     if (message) toast(message, 'bad')
   }
 
@@ -938,6 +1128,7 @@ export class Session {
 
   makeCtx() {
     const self = this
+    const roundTicket = this.state?.ticket
     return {
       session: this,
       isHost: this.isHost,
@@ -967,7 +1158,12 @@ export class Session {
       setBot: (brain) => {
         self.botBrain = brain || null
       },
-      endRound: (winner, note) => self.endRound(winner, note),
+      checkpoint: (value, shells, saves) => {
+        if (!self.isHost || ![1,2].includes(value)) return
+        return self.net.roomState.set(p => p?.game==='tide' && p.ticket===roundTicket && p.phase==='playing' &&
+          value === (p.checkpoint||0)+1 ? {...p,checkpoint:value,tideStats:tideStats(value,{shells,saves})} : p)
+      },
+      endRound: (winner, note) => self.state?.ticket===roundTicket ? self.endRound(winner, note) : Promise.resolve(),
       live: () => self.isLive(),
       now: () => self.now(),
       room: () => self.state,
@@ -1034,6 +1230,8 @@ export class Session {
   }
 
   async leave({keepRoom = false} = {}) {
+    this.closed = true
+    this.cancelSwap()
     clearInterval(this.pingTimer)
     clearInterval(this.strategyTimer)
     clearInterval(this.turnTimer)
