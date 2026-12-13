@@ -1,17 +1,73 @@
+import {createBook} from './history.js'
+import {el} from '../../core/ui.js'
 import {fitCanvas} from '../../core/gamekit.js'
 
 export const PALETTE = ['#183e39', '#d84739', '#f2a91d', '#3da77b', '#298dc4', '#5b5ca9', '#c95f97']
 export const SIZES = [4, 9, 16]
 
-/**
- * 画板：保存笔画历史，尺寸变化时重画。
- * 坐标统一用 0–1 的归一化值，和画布实际像素无关。
- */
+// 共有的归一化绘制器。固定相同笔迹的纹理，双方和回放使用同一组坐标。
+function segment(ctx, w, h, stroke, i) {
+  const a = stroke.p[Math.max(i - 1, 0)]
+  const b = stroke.p[i]
+  const ratio = stroke.aspect || w/h
+  const rw = Math.min(w, h*ratio)
+  const rh = rw/ratio
+  const width = Math.max(1.2, stroke.s * rw / 320)
+  const x = b[0]*rw, y = b[1]*rh
+  ctx.save()
+  ctx.translate((w-rw)/2,(h-rh)/2)
+  ctx.strokeStyle = stroke.c
+  ctx.fillStyle = stroke.c
+  ctx.lineCap = 'round'
+  const touch = a[0] === b[0] && a[1] === b[1]
+  function mark(thickness, opacity, shift, tilt) {
+    ctx.globalAlpha = opacity
+    const dx = width * shift
+    const dy = width * tilt
+    ctx.lineWidth = Math.max(.45, width * thickness)
+    ctx.beginPath()
+    if (touch) {
+      ctx.arc(x+dx,y+dy,ctx.lineWidth/2,0,Math.PI*2)
+      ctx.fill()
+    } else {
+      ctx.moveTo(a[0]*rw+dx,a[1]*rh+dy)
+      ctx.lineTo(x+dx,y+dy)
+      ctx.stroke()
+    }
+  }
+  if (stroke.brush === '水彩') {
+    mark(1.94,.07,0,0)
+    mark(1.54,.13,.02,.01)
+    mark(1.29,.25,-.02,0)
+    mark(.84,.13,.16,-.22)
+  } else if (stroke.brush === '铅笔') {
+    mark(.26,.85,0,0)
+    mark(.07,.53,.13,.08)
+    mark(.06,.31,-.13,-.1)
+  } else {
+    mark(.83,.94,0,0)
+    mark(.09,.52,.32,.36)
+    mark(.08,.39,-.33,-.38)
+    if (stroke.brush === '蜡笔') {
+      ctx.globalAlpha = .25
+      ctx.fillStyle = '#fff1be'
+      const n = Math.min(10, Math.ceil(width * .7))
+      for (let j = 0; j < n; j++) {
+        const u = (i * 13 + j * 7) % 29 / 29
+        const v = (i * 5 + j * 17) % 27 / 27
+        ctx.fillRect(x+(u-.5)*width*.7,y+(v-.5)*width*.65,width*.08,width*.07)
+      }
+    }
+  }
+  ctx.restore()
+}
+
 export function createInkLayer(canvas) {
-  const strokes = []
+  const book = createBook()
+  const strokes = book.visible
   let w = 0
   let h = 0
-  let ctx = null
+  let ctx
 
   function resize() {
     const fitted = fitCanvas(canvas)
@@ -21,89 +77,116 @@ export function createInkLayer(canvas) {
     redraw()
   }
 
-  function lineWidth(size) {
-    return Math.max(1.5, (size * w) / 320)
-  }
-
-  // 三层干笔触。收包、手绘和转屏重绘走同一段代码，毛边随笔粗等比缩放。
-  function segment(stroke, i) {
-    const a = stroke.p[Math.max(i - 1, 0)]
-    const b = stroke.p[i]
-    const ratio = stroke.aspect || w/h
-    const rw = Math.min(w, h*ratio)
-    const rh = rw/ratio
-    const width = lineWidth(stroke.s) * (rw/w)
-    ctx.save()
-    ctx.translate((w-rw)/2,(h-rh)/2)
-    ctx.strokeStyle = stroke.c
-    ctx.fillStyle = stroke.c
-    ctx.lineCap = 'round'
-    if (a[0] === b[0] && a[1] === b[1]) {
-      ctx.beginPath()
-      ctx.arc(a[0] * rw, a[1] * rh, width * 0.42, 0, Math.PI * 2)
-      ctx.fill()
-    } else {
-      for (const [offset, thickness, opacity] of [[0, 0.84, 1], [0.45, 0.08, 0.57], [-0.52, 0.07, 0.31]]) {
-        const dx = offset * width * 0.82
-        const dy = offset * width * 0.74
-        ctx.globalAlpha = opacity
-        ctx.lineWidth = Math.max(0.45, thickness * width)
-        ctx.beginPath()
-        ctx.moveTo(a[0] * rw + dx, a[1] * rh + dy)
-        ctx.lineTo(b[0] * rw + dx, b[1] * rh + dy)
-        ctx.stroke()
-      }
-    }
-    ctx.restore()
-  }
-
-  function drawStroke(stroke) {
+  function drawStroke(stroke, start = 0) {
     if (!ctx) return
-    for (let i = 0; i < stroke.p.length; i++) segment(stroke, i)
+    for (let i = start; i < stroke.p.length; i++) segment(ctx,w,h,stroke,i)
   }
 
   function redraw() {
     if (!ctx) return
-    ctx.clearRect(0, 0, w, h)
+    ctx.clearRect(0,0,w,h)
     for (const stroke of strokes) drawStroke(stroke)
   }
 
   return {
-    resize,
-    redraw,
-    /** 新增一笔（对方发来的整笔） */
+    resize, redraw,
+    get canUndo() { return book.canUndo },
+    get canRedo() { return book.canRedo },
+    edit(op) {
+      if (!book.edit(op)) return false
+      redraw()
+      return true
+    },
+    receive(data) {
+      return book.receive(data, (stroke, first) => stroke ? drawStroke(stroke, first) : redraw())
+    },
     add(stroke) {
-      strokes.push(stroke)
+      book.begin(stroke)
       drawStroke(stroke)
     },
-    /** 追加一个点到自己正在画的那一笔 */
     extend(stroke, point) {
       stroke.p.push(point)
-      if (ctx) segment(stroke, stroke.p.length - 1)
+      if (ctx) segment(ctx,w,h,stroke,stroke.p.length-1)
     },
-    // 以原笔迹离屏重绘，猜手的软键盘和横竖屏都不会压扁画册。
+    snapshot() {
+      return strokes.slice()
+    },
     print() {
       const page = document.createElement('canvas')
       page.width = 400
       page.height = 442
-      const saved = {w,h,ctx}
-      w = page.width
-      h = page.height
-      ctx = page.getContext('2d')
-      redraw()
-      w = saved.w
-      h = saved.h
-      ctx = saved.ctx
+      const paper = page.getContext('2d')
+      for (const stroke of strokes) {
+        for (let i = 0; i < stroke.p.length; i++) segment(paper,page.width,page.height,stroke,i)
+      }
       return page
     },
     clear() {
-      strokes.length = 0
+      book.reset()
       redraw()
     },
     get strokeCount() {
       return strokes.length
     }
   }
+}
+
+// 只回放结算后保留的有效笔画，撤销内容和未揭晓的题目都不进入回放。
+export function reviewAlbum(pages, reduced) {
+  const works = pages.filter(Boolean)
+  if (!works.length) return null
+  const canvas = el('canvas', {width: 400, height: 442, 'aria-label':'画作回放'})
+  const c = canvas.getContext('2d')
+  const tabs = el('div', {class:'voyage-tabs'})
+  const play = el('button', {type:'button', class:'btn'}, '回放画作')
+  const view = el('section', {class:'voyage-review gallery-playback'},tabs,canvas,play)
+  let generation = 0, index = 0
+  function choose(i) {
+    play.onclick = start
+    generation++
+    index = i
+    for (let j = 0; j < tabs.children.length; j++) tabs.children[j].setAttribute('aria-pressed', String(i === j))
+    c.clearRect(0,0,400,442)
+    c.drawImage(works[i].canvas,0,0)
+    play.disabled = !works[i].strokes.length
+    play.textContent = play.disabled ? '没有留下笔迹' : reduced ? '逐笔查看' : '回放画作'
+  }
+  works.forEach((page,i)=>tabs.append(el('button', {type:'button',onclick:()=>choose(i)},page.word)))
+  choose(0)
+  function start() {
+    if (play.dataset.active === String(generation)) return choose(index)
+    const token = ++generation
+    play.dataset.active = String(token)
+    const {strokes} = works[index]
+    const total = strokes.reduce((sum,stroke)=>sum+stroke.p.length,0)
+    const duration = Math.min(9000,Math.max(1000,total*9))
+    let done = 0, stroke = 0, point = 0
+    let at = performance.now()
+    c.clearRect(0,0,400,442)
+    function step(t) {
+      if (generation !== token || !view.isConnected) return
+      const until = reduced ? done+strokes[stroke].p.length : Math.min(total,Math.ceil((t-at)/duration*total))
+      while (done < until && stroke < strokes.length) {
+        const line = strokes[stroke]
+        segment(c,400,442,line,point++)
+        done++
+        if (point === line.p.length) {
+          point = 0
+          stroke++
+        }
+      }
+      if (done === total) choose(index)
+      else if (reduced) {
+        play.textContent = '下一笔'
+        play.onclick = () => step(0)
+      } else {
+        play.textContent = '显示完成画作'
+        requestAnimationFrame(step)
+      }
+    }
+    step(at)
+  }
+  return view
 }
 
 // 拼图只取揭晓后的作品与题名，不会截入猜词输入框、聊天室或房间信息。

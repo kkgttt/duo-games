@@ -102,6 +102,24 @@ export function createDotsView(canvas, fx = {}) {
       ctx.lineTo(-start, 0.49)
     }
     ctx.stroke()
+    // 纸质徽章有阴影、模切边和轻微歪斜，圈叉在缩小后仍能辨认。
+    ctx.globalAlpha = 1
+    ctx.rotate(0.12 * Math.sin((r + 1) * 7 + c * 3))
+    for (const offset of [0.044, 0]) {
+      ctx.fillStyle = offset ? '#342a1a42' : '#fffbe8'
+      ctx.beginPath()
+      for (let k = 0; k < 24; k++) {
+        const angle = k * Math.PI / 12
+        const radius = k % 2 ? 0.315 : 0.367
+        ctx.lineTo(Math.cos(angle) * radius, Math.sin(angle) * radius + offset)
+      }
+      ctx.closePath()
+      ctx.fill()
+    }
+    ctx.fillStyle = dark ? '#c4ebda' : '#ffcfbb'
+    ctx.beginPath()
+    ctx.arc(0, 0, 0.277, 0, Math.PI * 2)
+    ctx.fill()
     // 加上圈、叉符号，即使分不清红绿也能认出自己的格子。
     ctx.globalAlpha = 0.9
     ctx.lineWidth = 0.065
@@ -235,7 +253,12 @@ export function createDotsView(canvas, fx = {}) {
       for (let c = 0; c < dots; c++) {
         const [x, y] = pointAt(r, c)
         ctx.beginPath()
-        ctx.arc(x, y, Math.max(2, cell * 0.078), 0, Math.PI * 2)
+        ctx.arc(x, y, Math.max(2, cell * 0.085), 0, Math.PI * 2)
+        ctx.fillStyle = DOT_COLOR
+        ctx.fill()
+        ctx.beginPath()
+        ctx.arc(x - cell * 0.02, y - cell * 0.024, cell * 0.032, 0, Math.PI * 2)
+        ctx.fillStyle = '#fff8d588'
         ctx.fill()
       }
     }

@@ -1,5 +1,5 @@
 import {el} from '../../core/ui.js'
-import {isGo} from './logic.js'
+import {WIN_SCORE, isGo} from './logic.js'
 
 /** 灯按房主时钟点亮，用图形和文案区分三种信号。 */
 export function createReactView(container, {onTap, fx}) {
@@ -32,7 +32,12 @@ export function createReactView(container, {onTap, fx}) {
     el('span', null, '我', mine, 'ms'),
     el('span', {class: 'react-bulbs', 'aria-hidden': 'true'}, el('i'), el('i'), el('i')),
     el('span', null, '对方', theirs, 'ms'))
-  const box = el('div', {class: 'react-box'}, meter, pad, last)
+  // 左右两排机械计分珠不参与亮灯，颜色与按钮区分。
+  const rail = side => el('div', {class: 'react-pins ' + side, 'aria-hidden': 'true'},
+    Array.from({length: WIN_SCORE}, () => el('i')))
+  const left = rail('mine')
+  const right = rail('theirs')
+  const box = el('div', {class: 'react-box'}, meter, pad, last, left, right)
   container.append(box)
 
   let lastAt = null
@@ -49,9 +54,15 @@ export function createReactView(container, {onTap, fx}) {
   function update(state, now, myRole) {
     if (!state) return
     const over = state.phase === 'over' || Boolean(state.winner)
+    const peer = myRole === 'host' ? 'guest' : 'host'
     const lit = isGo(state, now)
+    for (let i = 0; i < WIN_SCORE; i++) {
+      left.children[i].classList.toggle('filled', i < state.score[myRole])
+      right.children[i].classList.toggle('filled', i < state.score[peer])
+    }
     const bomb = lit && state.kind === 'bomb'
     meter.dataset.signal = over ? 'over' : bomb ? 'stop' : lit ? 'go' : 'wait'
+    box.dataset.signal = meter.dataset.signal
     pad.classList.toggle('is-go', lit && !bomb)
     pad.classList.toggle('is-bomb', bomb)
     pad.classList.toggle('is-over', over)
@@ -69,7 +80,13 @@ export function createReactView(container, {onTap, fx}) {
     last.classList.toggle('is-fault', Boolean(result.bomb || result.early))
     const times = result.times || (result.role ? {[result.role]: result.ms} : {})
     mine.textContent = times[myRole] ?? '---'
-    theirs.textContent = times[myRole === 'host' ? 'guest' : 'host'] ?? '---'
+    theirs.textContent = times[peer] ?? '---'
+    for (const [display, role] of [[mine, myRole], [theirs, peer]]) {
+      display.classList.toggle('best-time', role === result.role && !result.bomb && !result.early && !result.tied)
+      if (animate && times[role] != null) {
+        display.animate?.([{transform: 'translateY(-4px)'}, {transform: 'translateY(0)'}], {duration: 135})
+      }
+    }
     if (result.tied) {
       last.classList.remove('is-fault')
       last.textContent = '同时按下 · 本轮平手'

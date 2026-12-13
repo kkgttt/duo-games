@@ -26,12 +26,20 @@ export function createHockeyView(canvas, {rotated = false, fx} = {}) {
   const trail = []
   let glow = null
   let ice = null
+  let shock
+  function ripple(x,y) {
+    if (fx?.reduced || document.documentElement.dataset.quality === 'light') return
+    const point = toView(x,y)
+    shock = {x:point[0],y:point[1],at:performance.now()}
+  }
 
-  function goal(scorer) {
+  function goal(scorer,landing) {
     trail.length = 0
     const top = scorer === 'host'
-    if (!fx?.reduced) glow = {top: top !== rotated, at: performance.now()}
-    return [TABLE.w / 2, top ? 2 : TABLE.h - 2]
+    const x = Number.isFinite(landing?.x) ? landing.x : TABLE.w / 2
+    const y = top ? 2 : TABLE.h - 2
+    if (!fx?.reduced) glow = {top: top !== rotated, at: performance.now(),x:toView(x,y)[0]}
+    return [x,y]
   }
 
   function toView(x, y, horizontal = false) {
@@ -55,7 +63,22 @@ export function createHockeyView(canvas, {rotated = false, fx} = {}) {
     const [color, edge] = PADS[role]
     const r = TABLE.paddleR
     const lift = pressed ? 0 : 1.05
-    if (pressed) circle(ctx, x, y, r + 1.6, null, edge, 0.65)
+    if (pressed) {
+      circle(ctx,x,y,r+1.7,null,'#e6ffffde',.8)
+      const aura=ctx.createRadialGradient(x,y,r,x,y,r+5)
+      aura.addColorStop(0,color+'be')
+      aura.addColorStop(1,color+'00')
+      circle(ctx,x,y,r+5,aura)
+    }
+    ctx.save()
+    const mirror = ctx.createLinearGradient(x,y,x,y+r*2.7)
+    mirror.addColorStop(0,color+'88')
+    mirror.addColorStop(1,color+'00')
+    ctx.fillStyle=mirror
+    ctx.beginPath()
+    ctx.ellipse(x,y+r*.97,r*.95,r*1.55,0,0,Math.PI*2)
+    ctx.fill()
+    ctx.restore()
     ctx.beginPath()
     ctx.ellipse(x, y + 1.45, r + 0.45, r, 0, 0, Math.PI * 2)
     ctx.fillStyle = '#021d347d'
@@ -133,12 +156,33 @@ export function createHockeyView(canvas, {rotated = false, fx} = {}) {
       if (age < 1) {
         ctx.globalAlpha = 1 - age
         ctx.beginPath()
-        ctx.arc(0, 0, 9 + age * 25, 0, Math.PI)
+        const origin = (top?1:-1)*(glow.x-w/2)
+        const wave = ctx.createRadialGradient(origin,0,0,origin,0,54)
+        wave.addColorStop(0,'#fffeed')
+        wave.addColorStop(.38,'#feb55088')
+        wave.addColorStop(1,'#ffeeda00')
+        ctx.fillStyle = wave
+        ctx.fillRect(-50,0,100,54)
+        ctx.arc(origin,0,7+age*45,0,Math.PI)
         ctx.strokeStyle = '#ec9c30'
         ctx.lineWidth = 2.2
         ctx.stroke()
         ctx.globalAlpha = 1
       }
+      const strip = ctx.createLinearGradient(0,0,0,13)
+      strip.addColorStop(0,age < 1 ? '#ffec91' : color+'cb')
+      strip.addColorStop(1,color+'00')
+      ctx.fillStyle = strip
+      ctx.fillRect(-goalW/2,0,goalW,13)
+      for (const side of [-1,1]) {
+        for (let i=0;i<9;i++) {
+          const phase = fx?.reduced ? 0 : Math.cos(now*.003-i*.57)
+          ctx.globalAlpha = age<1 ? 1 : .51+.19*phase
+          ctx.fillStyle = age<1 ? '#ffefb4' : color
+          ctx.fillRect(side*46-1,9+i*6,1.1,4)
+        }
+      }
+      ctx.globalAlpha=1
       roundRect(ctx, -goalW / 2, -1, goalW, 4.6, 1.7)
       ctx.fillStyle = age < 0.66 ? '#ec9c30' : edge
       ctx.fill()
@@ -171,6 +215,16 @@ export function createHockeyView(canvas, {rotated = false, fx} = {}) {
 
     const now = performance.now()
     drawRink(ctx, now)
+    if (shock) {
+      const t=(now-shock.at)/265
+      if (t>=1 || fx?.reduced) shock=null
+      else {
+        ctx.globalAlpha = 1-t
+        circle(ctx,shock.x,shock.y,5+t*11,null,'#dcffffb6',.84)
+        circle(ctx,shock.x,shock.y,3+t*9,null,'#91eeff9a',.66)
+        ctx.globalAlpha=1
+      }
+    }
     const [px, py] = toView(puck.x, puck.y)
     const speed = Math.hypot(puck.vx, puck.vy)
     const prev = trail[trail.length - 1]
@@ -179,6 +233,18 @@ export function createHockeyView(canvas, {rotated = false, fx} = {}) {
     } else {
       const life = 65 + 100 * Math.min(1, speed / TABLE.maxSpeed)
       while (trail.length && (now - trail[0].at > life || trail.length > 16)) trail.shift()
+      if (speed>55 && trail.length>1) {
+        const old=trail[0]
+        const light=ctx.createLinearGradient(old.x,old.y,px,py)
+        light.addColorStop(0,'#ffb35400')
+        light.addColorStop(1,'#ffe881b0')
+        ctx.beginPath()
+        for (const q of trail) ctx.lineTo(q.x,q.y)
+        ctx.lineTo(px,py)
+        ctx.lineWidth=TABLE.puckR
+        ctx.strokeStyle=light
+        ctx.stroke()
+      }
       for (const point of trail) {
         const strength = 1 - (now - point.at) / life
         ctx.globalAlpha = strength * 0.42
@@ -208,5 +274,5 @@ export function createHockeyView(canvas, {rotated = false, fx} = {}) {
     return metrics.horizontal ? toView(y, TABLE.h - x) : toView(x, y)
   }
 
-  return {draw, goal, toView, toWorld, clearTrail: () => (trail.length = 0)}
+  return {draw,goal,ripple,toView, toWorld, clearTrail: () => (trail.length = 0)}
 }

@@ -2,6 +2,7 @@
 import {roles} from '../../vendor/trystero/core/index.mjs'
 import {joinRoom as joinNostr} from '../../vendor/trystero/nostr/index.mjs'
 import {joinRoom as joinTorrent} from '../../vendor/trystero/torrent/index.mjs'
+import {tableChannel} from './townwire.js'
 import {resolveTurnConfig} from './turn.js'
 
 // appId 必须有命名空间，避免在公共中继上与别人的房间撞名
@@ -19,33 +20,56 @@ export const STRATEGY_LABEL = {
 
 const JOIN = {nostr: joinNostr, torrent: joinTorrent}
 
-// MQTT 策略依赖的 mqtt 库比较大，单独打包成 strategy-mqtt.js，轮到它时才加载
+// 新进房的朋友直接加入房主所在的时间片，避免每次先等三秒再销毁第一条连接。
+export function strategyAt(time) {
+  const slot = Math.floor(time / 12000)
+  return STRATEGIES[((slot % STRATEGIES.length) + STRATEGIES.length) % STRATEGIES.length]
+}
+
+// 自检与建房共用一次脚本加载。超时或失败后允许下个时间片重新尝试。
+const MQTT_LOAD_MS = 5000
 let mqttApiPromise = null
 
 /** 按需加载 MQTT 策略脚本，返回 {joinRoom, defaultRelayUrls} */
 export function loadMqttApi() {
-  if (!mqttApiPromise) {
-    mqttApiPromise = new Promise((resolve, reject) => {
-      const script = document.createElement('script')
+  if (mqttApiPromise) return mqttApiPromise
+  mqttApiPromise = new Promise((resolve, reject) => {
+    const script = document.createElement('script')
+    let done = false
+    const finish = (error, api) => {
+      if (done) return
+      done = true
+      clearTimeout(timer)
+      script.onload = script.onerror = null
+      if (script.parentNode) script.parentNode.removeChild(script)
+      if (error) reject(error)
+      else resolve(api)
+    }
+    const timer = setTimeout(() => finish(new Error('MQTT 策略脚本加载超时，请重试')), MQTT_LOAD_MS)
+    script.onload = () => {
+      const api = window.__duoMqtt
+      if (api && typeof api.joinRoom === 'function') finish(null, api)
+      else finish(new Error('MQTT 策略加载后没有找到 joinRoom'))
+    }
+    const fail = () => finish(new Error('MQTT 策略脚本加载失败'))
+    script.onerror = fail
+    try {
       script.src = './strategy-mqtt.js'
-      script.onload = () => {
-        const api = window.__duoMqtt
-        if (api && typeof api.joinRoom === 'function') resolve(api)
-        else reject(new Error('MQTT 策略加载后没有找到 joinRoom'))
-      }
-      script.onerror = () => reject(new Error('MQTT 策略脚本加载失败'))
       document.head.appendChild(script)
-    })
-  }
+    } catch {
+      fail()
+    }
+  }).catch(error => {
+    mqttApiPromise = null
+    throw error
+  })
   return mqttApiPromise
-}
-
-async function loadMqttJoin() {
-  return (await loadMqttApi()).joinRoom
 }
 
 // 所有瞬时事件通道（1–32 字节）
 export const ACTION_NAMES = [
+  'tidein','tideout','beacondo','beaconcue','sportin','sportout',
+  'cafeact','cafefx','lakeact','lakefx',
   'bridgeturn', // 一名桥手旋转自己的桥片
   'ringthrow', // 投环的本地角度和力度
   'move', // 五子棋：客人落子
@@ -68,6 +92,7 @@ export const ACTION_NAMES = [
   'dots', // 点格棋：客人连一条边
   'bridgehint', // 伙伴轻敲提示
   'tablepick', // 重赛或换游戏意向
+  'gather', // 三局小聚选款、确认和继续
   'rematch', // 再来一局请求/答复
   'swapfirst', // 交换先后手：请求/答复
   'emote', // 小表情
@@ -104,7 +129,7 @@ export class NetRoom {
   attach(room) {
     this.room = room
     this.profile = room.makeUserState('profile', {name: '', avatar: '🙂', ready: false})
-    this.roomState = room.makeState('room', null, {maxBytes: 8192})
+    this.roomState = tableChannel(room.makeState('room', null, {maxBytes: 8192}))
     this.gameState = room.makeState('game', null, {maxBytes: 60000})
 
     this.actions = {}
@@ -157,6 +182,8 @@ export class NetRoom {
       config.relayConfig.urls = [protocol + '//' + location.host + '/__preview/signal']
     }
     if (identity) config.identity = identity
+    // 按需加载 MQTT 与独立获取中继凭证并行进行。自动选线时脚本失败先回到内置线路。
+    const mqtt = this.strategy === 'mqtt' ? loadMqttApi().catch(error => ({error})) : null
     // TURN 中继：直连打不通时自动改走中继（没配置就跳过）
     if (LOOPBACK_PREVIEW) {
       config.rtcConfig = {iceServers: []}
@@ -164,7 +191,12 @@ export class NetRoom {
       const turn = await resolveTurnConfig()
       if (turn.length) config.turnConfig = turn
     }
-    const join = this.strategy === 'mqtt' ? await loadMqttJoin() : JOIN[this.strategy]
+    const api = await mqtt
+    if (api?.error) {
+      if (this.params.strategy === 'mqtt') throw api.error
+      this.strategy = 'nostr'
+    }
+    const join = api?.joinRoom || JOIN[this.strategy]
     const roomId = this.self?.roomId || this.params.roomId || this.params.baseCode
     return mode === 'host'
       ? join({...config, use: [roles({selfAsAdmin: true})]}, roomId)
@@ -176,30 +208,36 @@ export class NetRoom {
   }
 
   async settle() {
-    const room = this.room
+    // 固定版 trystero 的 getSelf 已经等待 room.ready。共用一个截止时间，
+    // 防止网络异常时串行等待两次，再及时释放成功路径中的定时器。
+    let timer
     try {
-      // 信令可能一直连不上：最多等 8 秒，之后照常进入房间（连接条会显示「等待…」）
-      await Promise.race([room.ready, new Promise((resolve) => setTimeout(resolve, 8000))])
-    } catch (error) {
-      this.emit('error', {code: 'identity-failed', message: String(error?.message || error)})
-    }
-    try {
-      // getSelf 也可能卡住（本地身份创建被阻塞等），最多等 8 秒，超时直接抛错让上层提示用户
       this.self = await Promise.race([
-        room.getSelf(),
-        new Promise((_, reject) => setTimeout(() => reject(new Error('建立房间连接超时')), 8000))
+        this.room.getSelf(),
+        new Promise((_, reject) => {
+          timer = setTimeout(() => reject(new Error('建立房间连接超时')), 8000)
+        })
       ])
     } catch (error) {
       this.emit('error', {code: 'identity-failed', message: String(error?.message || error)})
       throw error
+    } finally {
+      clearTimeout(timer)
     }
   }
 
   static async open(params) {
     const net = new NetRoom(params)
-    net.attach(await net.createRoom())
-    await net.settle()
-    return net
+    // 真正发起连接时才选当前时间片，提前构造对象不会影响它的初始线路。
+    if (!STRATEGIES.includes(params.strategy)) net.strategy = strategyAt(Date.now())
+    try {
+      net.attach(await net.createRoom())
+      await net.settle()
+      return net
+    } catch (error) {
+      await net.leave()
+      throw error
+    }
   }
 
   /** 换一种信令策略重新进入同一个房间；返回是否真的换了 */

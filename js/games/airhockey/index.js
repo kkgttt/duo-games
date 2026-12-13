@@ -1,4 +1,4 @@
-import {createSim, setPaddle, step, snapshotOf, scorerOf, clampPaddle, TABLE, matchRules, matchResult, STEP} from './logic.js'
+import {createSim, setPaddle, step, snapshotOf, scorerOf, clampPaddle, touchPaddle, TABLE, matchRules, matchResult, STEP} from './logic.js'
 import {createHockeyView} from './view.js'
 import {createHockeyBot} from './bot.js'
 import {createHud, createCountdown, createLoop} from '../../core/gamekit.js'
@@ -40,7 +40,7 @@ export function mount(container, ctx) {
 
   const paddleState = ctx.userState('paddle', null, {
     maxBytes: 256,
-    validate: (next) => Boolean(next) && typeof next.x === 'number' && typeof next.y === 'number'
+    validate: (next) => Boolean(next) && Number.isFinite(next.x) && Number.isFinite(next.y)
   })
   let peerPaddle = paddleState.get(ctx.otherId) || null
   const offPaddle = paddleState.onChange((value, meta) => {
@@ -96,6 +96,7 @@ export function mount(container, ctx) {
     if (ctx.isHost) impact = [type, Math.round(x), Math.round(y)]
     ctx.audio.play(type === 'wall' ? 'glass' : type)
     if (type === 'hit') ctx.haptics.buzz(9)
+    view.ripple(x,y)
     burst(x, y, type === 'hit' ? '#ea7831' : '#388e9b', type === 'hit' ? 7 : 4, 'spark')
   }
 
@@ -104,8 +105,8 @@ export function mount(container, ctx) {
     const winner = matchResult(rules, score, now)
     if (winner) ended = true
     const next = {t: 'airhockey', score, winner}
-    // 决胜球只在结算时附上进球点。最后一帧停在球门，不跳回重新开球的中线。
-    if (winner && !atBuzzer && ctx.room().features === 3) next.landing = sim.landing
+    // 4.0 双方在实际进球点触发光效。旧版只在决胜球附落点，不改变原协议。
+    if (!atBuzzer && (ctx.room().harbor || (winner && ctx.room().features === 3))) next.landing = sim.landing
     ctx.setState(next).then(() => {
       if (winner) ctx.endRound(winner, (atBuzzer ? '时间到 · ' : '') + score.host + ' : ' + score.guest)
     })
@@ -154,16 +155,18 @@ export function mount(container, ctx) {
   function applyPointer(event) {
     if (!metrics || !metrics.scale || ended) return
     const [x, y] = view.toWorld(event, metrics)
-    const next = clampPaddle(myRole, x, y)
+    const next = event.pointerType === 'touch'
+      ? touchPaddle(myRole,x,y,metrics.scale) : clampPaddle(myRole, x, y)
     myPaddle = next
     if (ctx.isHost) setPaddle(sim, 'host', next.x, next.y)
     paddleState.set({x: next.x, y: next.y}).catch(() => {})
   }
 
   function onPointerDown(event) {
-    if (!event.isPrimary || ended) return
+    if (!event.isPrimary || event.button !== 0 || ended) return
     pressed = true
-    canvas.setPointerCapture?.(event.pointerId)
+    // 整片冰场都可触控，圆角和球门边缘的落指也能沿画布坐标拖动。
+    wrap.setPointerCapture?.(event.pointerId)
     applyPointer(event)
   }
 
@@ -176,11 +179,12 @@ export function mount(container, ctx) {
     pressed = false
   }
 
-  canvas.addEventListener('pointerdown', onPointerDown)
-  canvas.addEventListener('pointermove', onPointerMove)
-  canvas.addEventListener('pointerup', onPointerUp)
-  canvas.addEventListener('pointercancel', onPointerUp)
-  canvas.addEventListener('contextmenu', (event) => event.preventDefault())
+  wrap.addEventListener('pointerdown', onPointerDown)
+  wrap.addEventListener('pointermove', onPointerMove)
+  wrap.addEventListener('pointerup', onPointerUp)
+  wrap.addEventListener('pointercancel', onPointerUp)
+  wrap.addEventListener('lostpointercapture', onPointerUp)
+  wrap.addEventListener('contextmenu', (event) => event.preventDefault())
 
   const loop = createLoop((dt) => {
     countdown.update()
@@ -225,7 +229,7 @@ export function mount(container, ctx) {
         ctx.audio.play('goal')
         ctx.haptics.buzz([30, 30, 60])
         showBanner(mine ? '进球！' : '丢球了', mine)
-        const [x, y] = view.goal(scorer)
+        const [x, y] = view.goal(scorer,next.landing)
         burst(x, y, mine ? '#279661' : '#db5739', 14, 'star')
       }
       if (next.winner) {
@@ -276,10 +280,11 @@ export function mount(container, ctx) {
       clearTimeout(bannerTimer)
       offPaddle?.()
       paddleState.clear().catch(() => {})
-      canvas.removeEventListener('pointerdown', onPointerDown)
-      canvas.removeEventListener('pointermove', onPointerMove)
-      canvas.removeEventListener('pointerup', onPointerUp)
-      canvas.removeEventListener('pointercancel', onPointerUp)
+      wrap.removeEventListener('pointerdown', onPointerDown)
+      wrap.removeEventListener('pointermove', onPointerMove)
+      wrap.removeEventListener('pointerup', onPointerUp)
+      wrap.removeEventListener('pointercancel', onPointerUp)
+      wrap.removeEventListener('lostpointercapture', onPointerUp)
       container.replaceChildren()
     }
   }

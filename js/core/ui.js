@@ -50,12 +50,15 @@ export function toast(message, type = '', ms = 2200) {
  * 弹窗。actions: [{label, value, kind}]
  * 返回被点击按钮的 value；点击遮罩或取消返回 null
  */
-export function modal({title, body, actions = [], dismissable = true}) {
+export function modal({title, body, actions = [], dismissable = true, onOpen}) {
   const layer = document.getElementById('modal')
   return new Promise((resolve) => {
     const close = (value) => {
-      layer.hidden = true
-      clear(layer)
+      if (box.parentNode === layer) {
+        layer.hidden = true
+        clear(layer)
+        layer.onclick = null
+      }
       document.removeEventListener('keydown', onKey)
       resolve(value)
     }
@@ -86,13 +89,15 @@ export function modal({title, body, actions = [], dismissable = true}) {
       if (event.target === layer && dismissable) close(null)
     }
     document.addEventListener('keydown', onKey)
+    onOpen?.(() => close(null))
   })
 }
 
-export function confirmDialog(title, body, {okLabel = '确定', cancelLabel = '取消', danger = false} = {}) {
+export function confirmDialog(title, body, {okLabel = '确定', cancelLabel = '取消', danger = false, onOpen} = {}) {
   return modal({
     title,
     body,
+    onOpen,
     actions: [
       {label: cancelLabel, value: false},
       {label: okLabel, value: true, kind: danger ? 'danger' : 'primary'}

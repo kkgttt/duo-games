@@ -2,9 +2,9 @@
 import {RADII} from './logic.js'
 
 const palettes = [
-  {sky: '#efd8ae', far: '#91afa4', near: '#578778', ground: '#f1d8ad', ink: '#765c3d', rim: '#409087'},
-  {sky: '#eee7bd', far: '#a8b693', near: '#678d74', ground: '#dee3b6', ink: '#536948', rim: '#5a9072'},
-  {sky: '#e7a784', far: '#da8054', near: '#ad6246', ground: '#f1c490', ink: '#884b3b', rim: '#487e8d'}
+  {sky: '#7eced9', far: '#81b6b3', near: '#397973', ground: '#edca90', ink: '#664633', rim: '#2a8885'},
+  {sky: '#92ccba', far: '#9fbca2', near: '#427f67', ground: '#d0dcac', ink: '#536948', rim: '#5a9072'},
+  {sky: '#a1567b', far: '#e08251', near: '#a94b45', ground: '#efb67c', ink: '#884b3b', rim: '#487e8d'}
 ]
 
 function disc(ctx, x, y, radius, color) {
@@ -212,6 +212,7 @@ export function drawCourse(ctx, layout, variant, target) {
   const horizon = Math.max(h * 0.18, oy - scale * 1.06)
   landscape(ctx, w, h, variant, horizon, scale, palette)
   waterfront(ctx, w, h, variant, horizon, scale)
+  decorate(ctx,w,h,horizon,variant)
   ctx.save()
   ctx.strokeStyle = palette.ink
   ctx.globalAlpha = 0.32
@@ -398,6 +399,92 @@ function waterfront(c,w,h,variant,top,scale) {
       }
     }
     c.restore()
+  }
+  c.restore()
+}
+
+// 游乐棚的扇贝檐口、庭院灯笼和落日沙海，均只绘入静态底图。
+function decorate(c,w,h,top,variant) {
+  c.save()
+  const k = Math.min(w/360,top/85)
+  const glaze = c.createLinearGradient(0,top,0,h)
+  glaze.addColorStop(0,'#fff4d158')
+  glaze.addColorStop(.29,'#ffefd600')
+  glaze.addColorStop(1,['#9b513733','#194f4940','#9a424347'][variant])
+  c.fillStyle = glaze
+  c.fillRect(0,top,w,h-top)
+
+  if (variant===0) {
+    const count = Math.max(10,Math.round(w/35))
+    const width = w/count
+    c.shadowColor = '#70412659'
+    c.shadowBlur = 5*k
+    c.shadowOffsetY = 4*k
+    for (let i=0; i<count; i++) {
+      const x = (i+.5)*width
+      const y = Math.min(width*.38,13*k)
+      c.beginPath()
+      c.ellipse(x,0,width*.51,y,0,0,Math.PI)
+      c.fillStyle = i%2 ? '#fff4cd' : '#dd593c'
+      c.fill()
+    }
+    c.shadowColor = 'transparent'
+    for (const x of [.23,.75]) {
+      c.fillStyle = '#7d5333'
+      c.fillRect(x*w-1,0,2,top*.22)
+      disc(c,x*w,top*.22,6*k,'#b96a35')
+      disc(c,x*w,top*.22,4*k,'#fff6b8')
+    }
+  } else if (variant===1) {
+    for (const [x,y] of [[.16,.36],[.82,.25],[.91,.43]]) {
+      c.save()
+      c.translate(x*w,y*top)
+      c.scale(k,k)
+      c.fillStyle = '#674331'
+      c.fillRect(-.65,-top*y/k,1.3,top*y/k+22)
+      c.fillRect(-5,-12,10,24)
+      c.fillStyle = '#da673d'
+      c.fillRect(-2,13,4,7)
+      for (let i=-2;i<=2;i++) {
+        c.beginPath()
+        c.ellipse(0,i*3.8,10-i*i,3,0,0,Math.PI*2)
+        c.fillStyle = i < 0 ? '#e78b49' : '#c3422c'
+        c.fill()
+        c.fillStyle = '#ffdfa0'
+        c.fillRect(-3.5,i*3.8-2,2,3)
+      }
+      c.restore()
+    }
+    for (let i=0;i<24;i++) {
+      const x = (i%2 ? w : 0)+(i%2 ? -1 : 1)*(8+i*13%50)*k
+      const y = top+(h-top)*(i*.619%1)
+      c.save()
+      c.translate(x,y)
+      c.rotate(i*2)
+      c.beginPath()
+      c.ellipse(0,0,4*k,1.7*k,0,0,Math.PI*2)
+      c.fillStyle = i%3 ? '#fff6da' : '#eb9783'
+      c.fill()
+      c.restore()
+    }
+  } else {
+    for (let i=0;i<17;i++) {
+      const x = w*(i*.618%1)
+      const y = top*(.07+i*.379%1*.32)
+      const s = (i%4 ? .8 : 1.9)*k
+      polygon(c,[[x-s,y],[x-s*.2,y-s*.3],[x,y-s*1.5],[x+s*.2,y-s*.3],[x+s,y],[x,y+s]],'#fffac6')
+    }
+    for (let i=0; i<7;i++) {
+      c.beginPath()
+      const y = h-i*6*k
+      c.moveTo(0,y-16*k)
+      c.bezierCurveTo(w*.13,y-66*k,w*.15,y+40*k,w*.35,y+44*k)
+      c.moveTo(w,y-37*k)
+      c.bezierCurveTo(w*.83,y-48*k,w*.83,y+35*k,w*.62,y+44*k)
+      c.lineWidth = k*2
+      c.strokeStyle = i%2 ? '#ffeead88' : '#c9603b54'
+      c.stroke()
+    }
   }
   c.restore()
 }

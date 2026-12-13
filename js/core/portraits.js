@@ -49,6 +49,7 @@ export function portrait(face, mood = 'idle') {
   }
   const eye = detail === 'panda' || detail === 'mask' ? cream : ink
   const y = ears === 'frog' ? 29 : 42
+  const scarf = ['#188478','#d36442','#cc8a24','#367ba0','#965176','#147d7a'][Math.max(0,AVATARS.indexOf(face))%6]
   const svg = vector('<g stroke="'+ink+'" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.6">'+
     mirror(ear[ears])+'<path fill="'+fur+'" d="M10 47Q11 18 40 18Q69 18 70 47Q72 70 40 70Q8 70 10 47Z"/>'+
     '<g stroke="none">'+mirror(markings[detail] || '')+
@@ -57,11 +58,26 @@ export function portrait(face, mood = 'idle') {
     '<g class="pupil">'+mirror('<ellipse cx="27" cy="'+y+'" rx="3.7" ry="5" fill="'+eye+'" stroke="none"/><circle cx="28" cy="'+(y-2)+'" r="1.3" fill="'+(eye===ink?cream:ink)+'" stroke="none"/>')+'</g>'+
     '<g class="smiling" fill="none" stroke="'+eye+'">'+mirror('<path d="M22 '+y+'q5-8 10 0"/>')+'</g>'+
     (detail==='penguin'?'<path d="M32 50l8-4 8 4-8 6Z" fill="#ffb644"/>':detail==='koala'||ears==='frog'?'':'<path d="M36 49q4-2 8 0l-4 4Z" fill="'+ink+'"/>')+
-    '<path d="M34 56q6 6 12 0" fill="none"/><path d="M28 68q12 5 24 0l-3 8H31Z" fill="#398a81"/></g>')
-  return el('span', {class: 'portrait', title: name, dataset: {mood}}, svg)
+    '<path class="mouth" d="M34 56q6 6 12 0" fill="none"/>'+
+    '<path d="M12 49Q16 72 52 64Q67 61 70 47Q68 72 40 70Q14 69 12 49" fill="#542312" stroke="none" opacity=".19"/>'+
+    '<path d="M20 37C26 20 42 19 51 22Q30 22 20 37" fill="#fff8d2" opacity=".7" stroke="none"/>'+
+    '<path d="M25 66Q40 72 55 66L57 73Q40 81 23 73Z" fill="'+scarf+'"/>'+
+    '<path d="M29 69l1 4m6-3v4m6-4v4m6-4-1 4" stroke="#fff7ce" opacity=".65" stroke-width="1.7"/>'+
+    '<path d="M52 65l6 4-4 5-6-4Z" fill="#ffcc6b"/>'+
+    '<path class="happy-star" d="M67 6l2 6 6 2-6 2-2 6-2-6-6-2 6-2Z" fill="#ffca58" stroke-width="1.5"/></g>')
+  const n = Math.max(0, AVATARS.indexOf(face))
+  return el('span', {class:'portrait',title:name,dataset:{mood}},svg,
+    el('span',{class:'plush',style:{backgroundImage:'url("./art/pal-'+n+'.webp")'}}))
 }
 
 const paths = {
+  star:'M12 2l3 6 7 1-5 5 1.3 7-6.3-3.5L5.7 21 7 14 2 9l7-1Z',
+  home:'M2 11 12 3l10 8M5 9v12h5v-7h4v7h5V9',
+  album:'M12 21Q7 18 2 19V4q6-1 10 2 4-3 10-2v15q-5-1-10 2ZM12 6v15M5 8h3m8 0h3',
+  target:'M21 12A9 9 0 1 1 12 3M17 12A5 5 0 1 1 12 7M12 12l8-8M17 7l1-5M17 7l5-1',
+  qr:'M3 3h6v6H3zm12 0h6v6h-6zM3 15h6v6H3zm11-1h3v3h4m-7 0v4h3m4-7v.1m0 6v1',
+  heart:'M12 21 4 13C-3 6 6-1 12 6c6-7 15 0 8 7Z',
+  wave:'M2 9q3-4 7 0t7 0q3-4 6 0M2 15q3-4 7 0t7 0q3-4 6 0',
   dice: 'M5 4l11-2q3 0 4 3l2 12q0 3-3 3L7 22q-3 0-3-3L2 7q0-3 3-3ZM7 8h.2M12 12h.2M17 16h.2',
   solo: 'M12 3a4 4 0 1 1-.01 0M4 21q0-8 8-8t8 8Z',
   duo: 'M9 4a3.5 3.5 0 1 1-.1 0M2 20q0-7 7-7t7 7ZM16 5a3.5 3.5 0 0 1 0 6M18 14q4 1 4 6h-3',

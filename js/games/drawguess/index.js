@@ -7,8 +7,9 @@ import {
   needsWord,
   hostShouldSendWord
 } from './wordlink.js'
-import {createInkLayer, PALETTE, SIZES, albumPrint} from './view.js'
+import {createInkLayer, PALETTE, SIZES, albumPrint, reviewAlbum} from './view.js'
 import {createHud, createCountdown, createLoop} from '../../core/gamekit.js'
+import {BRUSHES} from './history.js'
 import {el} from '../../core/ui.js'
 
 const nextWord = createWordPicker()
@@ -20,12 +21,14 @@ export function createInitial() {
 export function mount(container, ctx) {
   const hud = createHud(ctx)
   const modern = ctx.room()?.features === 3
+  const harbor = modern && ctx.room()?.harbor === true
+  let serial = 0, packet = 0
   const sessionId = ctx.room()?.startedAt
   const album = modern && ctx.room()?.variant === 1
   const pages = []
   function savePage() {
     if (!state?.result?.word || state.phase !== 'roundEnd') return
-    pages[state.round-1] = {canvas: ink.print(), word: state.result.word, correct: state.result.correct}
+    pages[state.round-1] = {canvas: ink.print(), strokes: ink.snapshot(), word: state.result.word, correct: state.result.correct}
   }
   const wordBox = el('div', {class: 'word-box'})
   const canvas = el('canvas', {'aria-label': '画板'})
@@ -35,6 +38,7 @@ export function mount(container, ctx) {
 
   let color = PALETTE[0]
   let size = SIZES[1]
+  let brush = BRUSHES[0]
 
   const swatches = PALETTE.map((value) =>
     el('button', {
@@ -65,12 +69,41 @@ export function mount(container, ctx) {
       el('i', {style: {width: `${value + 2}px`, height: `${value + 2}px`}})
     )
   )
+  function edit(op) {
+    if (!canDraw() || drawing || !ink.edit(op)) return
+    ctx.send('ink', {seq: ++packet, op, round: state.round, sessionId})
+    ctx.audio.play('paper')
+    refreshTools()
+  }
+  const undo = el('button', {type:'button', class:'btn btn--sm', onclick:()=>edit('undo')}, '撤销')
+  const redo = el('button', {type:'button', class:'btn btn--sm', onclick:()=>edit('redo')}, '重做')
+  const brushes = el('select', {
+    class:'brush-menu', 'aria-label':'画笔材质',
+    onchange: e => {
+      brush = e.target.value
+      ctx.audio.play('wood')
+    }
+  }, BRUSHES.map(name=>el('option',{value:name},name)))
+  const widths = el('select', {
+    class:'brush-menu', 'aria-label':'画笔粗细',
+    onchange:e => {
+      size = Number(e.target.value)
+      ctx.audio.play('wood')
+    }
+  }, SIZES.map((value,i)=>el('option',{value,selected:size===value},['细','中','粗'][i])))
+  function refreshTools() {
+    if (!harbor) return
+    undo.disabled = !ink.canUndo
+    redo.disabled = !ink.canRedo
+    clearBtn.disabled = !ink.strokeCount
+  }
   const clearBtn = el(
     'button',
     {
       class: 'btn btn--sm',
       onclick: () => {
         if (!canDraw()) return
+        if (harbor) return edit('wipe')
         drawing = false
         current = null
         pending = []
@@ -81,7 +114,12 @@ export function mount(container, ctx) {
     },
     '清空'
   )
-  const tools = el('div', {class: 'palette'}, swatches, el('div', {class: 'brush-tools'}, sizeDots, clearBtn))
+  const tools = harbor
+    ? el('div', {class:'palette harbor-palette'},
+      el('div',{class:'paint-box'},swatches),
+      el('div',{class:'brush-tools'}, brushes, widths, undo, redo, clearBtn))
+    : el('div',{class:'palette'},swatches,el('div',{class:'brush-tools'},sizeDots,clearBtn))
+  refreshTools()
 
   const input = el('input', {
     class: 'input',
@@ -278,7 +316,8 @@ export function mount(container, ctx) {
 
   function pointOf(event) {
     const rect = canvas.getBoundingClientRect()
-    return [(event.clientX - rect.left) / rect.width, (event.clientY - rect.top) / rect.height]
+    const unit = v => Math.max(0, Math.min(1, v))
+    return [unit((event.clientX - rect.left) / Math.max(1,rect.width)), unit((event.clientY - rect.top) / Math.max(1,rect.height))]
   }
 
   function flushInk(force = false) {
@@ -288,7 +327,8 @@ export function mount(container, ctx) {
     // 每包首点承接上一包末点，慢网络上也不会断笔。
     const offset = current.p.length - pending.length
     if (offset > 0) pending.unshift(current.p[offset - 1])
-    ctx.send('ink', {c: current.c, s: current.s, p: pending, aspect: current.aspect, round: state.round, sessionId})
+    const meta = harbor ? {brush:current.brush, serial:current.serial, offset:Math.max(0, offset-1), seq:++packet} : {}
+    ctx.send('ink', {c: current.c, s: current.s, p: pending, aspect: current.aspect, round: state.round, sessionId, ...meta})
     pending = []
     lastSend = now
   }
@@ -300,7 +340,12 @@ export function mount(container, ctx) {
     const point = pointOf(event)
     current = {c: color, s: size, p: [point], id: event.pointerId}
     if (modern) current.aspect = canvas.width / Math.max(1, canvas.height)
+    if (harbor) {
+      current.brush = brush
+      current.serial = ++serial
+    }
     ink.add(current)
+    refreshTools()
     pending = [point]
   }
 
@@ -309,6 +354,7 @@ export function mount(container, ctx) {
     const point = pointOf(event)
     ink.extend(current, point)
     pending.push(point)
+    if (pending.length >= 96) flushInk(true)
   }
 
   function onPointerUp(event) {
@@ -353,6 +399,11 @@ export function mount(container, ctx) {
   updateRoles()
 
   return {
+    review() {
+      if (!harbor || !album) return null
+      savePage()
+      return reviewAlbum(pages,ctx.fx.reduced)
+    },
     postcard() {
       savePage()
       return albumPrint(pages, album ? '双人画册 · 猜中 ' + albumResult(state).hits + ' 幅' : '双人画室 · 轮流画猜')
@@ -364,6 +415,7 @@ export function mount(container, ctx) {
       const newRound = !prev || prev.round !== next.round
       if (newRound || (prev.phase !== 'drawing' && next.phase === 'drawing')) {
         ink.clear()
+        refreshTools()
         log.replaceChildren()
         stamp.classList.remove('is-visible')
         stamp.textContent = ''
@@ -374,6 +426,7 @@ export function mount(container, ctx) {
       // 按回合号管理词：只有换回合或离开绘画阶段才丢词，动作先到也不会被清掉
       link = linkOnState(link, next)
       if (next.phase === 'roundEnd' && next.result && prev?.phase === 'drawing') {
+        if (drawing && harbor) flushInk(true)
         drawing = false
         pending = []
         current = null
@@ -406,13 +459,21 @@ export function mount(container, ctx) {
       if (modern && data?.sessionId !== sessionId) return
       if (modern && ['ink','inkclear','guess','guessres'].includes(name) && data?.round !== state?.round) return
       if (name === 'ink') {
+        if (harbor) {
+          if (from !== ctx.otherId || !state || ctx.roleOf(from) !== state.drawer || state.phase === 'idle') return
+          if (!data?.op && (!Array.isArray(data?.p) || !data.p.length || data.p.length > 97 ||
+              !data.p.every(p => Array.isArray(p) && p.length === 2 && p.every(v => Number.isFinite(v) && v >= 0 && v <= 1)) ||
+              !SIZES.includes(data.s) || !PALETTE.includes(data.c))) return
+          ink.receive(data)
+          return
+        }
         if (ctx.roleOf(from) === state?.drawer && (!data?.round || data.round === state.round) && data?.p?.length) {
           if (!Array.isArray(data.p) || !data.p.every(p => Array.isArray(p) && Number.isFinite(p[0]) && Number.isFinite(p[1]))) return
           if (!PALETTE.includes(data.c) || !SIZES.includes(data.s)) return
           const aspect = modern && Number.isFinite(data.aspect) && data.aspect > 0 ? data.aspect : undefined
           ink.add({c: data.c, s: data.s, p: data.p, aspect})
         }
-      } else if (name === 'inkclear') {
+      } else if (name === 'inkclear' && !harbor) {
         if (ctx.roleOf(from) === state?.drawer && (!data?.round || data.round === state.round)) ink.clear()
       } else if (name === 'word') {
         if (from === ctx.hostId && data?.word && Number(data.round) >= (state?.round ?? 0)) {

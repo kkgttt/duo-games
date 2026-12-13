@@ -1,0 +1,111 @@
+/* 海滨小食堂和月光钓友共用游戏画框，按钮在窄竖屏下也保留完整目标。 */
+.game[data-game=cafe],.game[data-game=lake] {
+  display:flex;flex-direction:column;gap:7px;min-height:0;padding:7px 10px calc(10px + var(--safe-b));overflow:hidden;
+}
+.resort-layout {
+  width:100%;max-width:1120px;flex:1 1 0%;min-height:0;margin:0 auto;
+  display:flex;gap:8px;align-items:stretch;flex-direction:column;
+}
+.stage.resort-stage {
+  position:relative;overflow:hidden;flex:1 1 0%;min-height:0;min-width:0;
+  border:2px solid #a56b36;background:#1d514b;box-shadow:0 3px 0 #793d29,0 5px 13px #5f330c33;
+  border-radius:18px;
+}
+.stage.resort-stage canvas {
+  width:100%;height:100%;position:absolute;top:0;left:0;border-radius:0;display:block;box-shadow:none;
+}
+.resort-control { width:100%;max-width:610px;margin:auto;flex:0 0 auto;display:flex;flex-direction:column;gap:7px; }
+.resort-control button {
+  display:flex;position:relative;align-items:center;justify-content:center;min-width:0;min-height:48px;
+  padding:0 3px;font-size:15px;line-height:1.2;font-family:inherit;font-weight:bold;color:#16473c;
+  border:1px solid #b8915a;border-radius:12px;background:linear-gradient(#fffdfa,#f9eacb);
+  box-shadow:0 3px #b99362;touch-action:manipulation;-webkit-user-select:none;user-select:none;
+  transition:transform .09s ease-out,box-shadow .09s ease-out;
+}
+.resort-control button:disabled { opacity:.58; }
+.resort-control button:active:not(:disabled),.resort-control button.pull {
+  transform:translateY(2px);box-shadow:0 1px #806040;
+}
+.resort-guide {
+  min-height:22px;text-align:center;line-height:1.35;color:#814728;font-size:15px;font-weight:700;
+}
+.cafe-tickets,.cafe-actions,.cafe-shelf,.lake-tools { display:grid;grid-template-columns:1fr 1fr;gap:6px; }
+.cafe-actions,.cafe-shelf { grid-template-columns:repeat(4,minmax(0,1fr)); }
+.resort-control .cafe-ticket {
+  display:flex;flex-direction:column;min-height:74px;gap:3px;padding:4px;background:#fff9e7;
+  border-radius:8px 8px 14px 14px;color:#70572f;
+}
+.resort-control .cafe-ticket[aria-pressed=true] { border:2px solid #1b6c55;background:#fff6c8;box-shadow:0 3px #286556;color:#20483a; }
+.cafe-ticket strong { font-size:15px;font-family:var(--serif);white-space:nowrap; }
+.cafe-ticket span { font-size:13px;white-space:nowrap; }
+.cafe-ticket small { color:#8c5428;line-height:1;font:700 12px sans-serif; }
+.cafe-ticket.urgent small { color:#ae2814; }
+.resort-control .cafe-food { flex-direction:column;gap:0;min-height:60px;font-size:14px; }
+.resort-control .cafe-food.wanted { background:linear-gradient(#fff4bb,#ffcf65);border-color:#ad6a1a;box-shadow:0 3px #ad6a1a; }
+.cafe-food canvas { width:40px;height:35px; }
+.resort-control .cafe-op:enabled,.resort-control .lake-grip {
+  color:#fff8dc;background:linear-gradient(#347e6b,#19624e);border-color:#104938;box-shadow:0 4px #103e36;
+}
+.cafe-receipt {
+  max-width:380px;display:flex;flex-direction:column;align-items:stretch;gap:7px;
+  margin:8px auto;padding:18px;background:#fffae9;color:#61431f;border:2px dashed #aa8d5f;transform:rotate(-.8deg);
+}
+.cafe-receipt p { border-bottom:1px dashed #a68d5b;padding-bottom:7px; }
+.cafe-receipt div { display:flex;justify-content:space-between;font-size:14px; }
+.cafe-receipt strong { color:#1a624e; }
+.lake-control { gap:10px; }
+.lake-meter { display:flex;align-items:center;gap:10px;color:#26524c;font-size:13px;font-weight:bold; }
+.lake-meter >div { flex:auto;min-width:0;height:12px;border-radius:10px;background:#ded5bb;box-shadow:inset 0 2px 2px #95764e40;overflow:hidden; }
+.lake-meter i { display:block;width:100%;height:100%;background:linear-gradient(#5bb1a0,#228574);transform-origin:left; }
+.lake-meter.tension i { background:linear-gradient(#f6c656,#e78d37); }
+.lake-meter.warning i { background:linear-gradient(#e85033,#c93424); }
+.lake-meter small { width:40px;text-align:right;font-size:12px; }
+.resort-control .lake-grip { min-height:66px;border-radius:100px;font-size:20px;touch-action:none;-webkit-touch-callout:none; }
+.resort-control .lake-grip.alert { background:linear-gradient(#ffb853,#de6d32);color:#452607;border-color:#823819;box-shadow:0 4px #823819; }
+.resort-control .lake-grip.waiting { background:linear-gradient(#367284,#28506a); }
+.lake-tools { display:flex;gap:10px; }
+.lake-tools button { flex:1; }
+.lake-tools [hidden] { display:none; }
+.lake-book-scroll { max-height:calc(var(--app-h,100vh) - 208px);overflow-y:auto;overscroll-behavior:contain; }
+.lake-book { display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin-top:12px; }
+.lake-plate { display:flex;flex-direction:column;align-items:center;padding:2px 2px 8px;border:1px dashed #c8ad7b;border-radius:13px;gap:3px;background:#f6eacb;font-size:13px; }
+.lake-plate canvas { width:100%;max-width:88px;height:auto; }
+.lake-plate.collected { border:1px solid #d5bd80;background:#fcf6e2;box-shadow:0 2px #d5bd80; }
+.lake-plate small { color:#845d31;font-size:11px; }
+@media (max-width:365px) {
+  .resort-control { gap:6px; }
+  .cafe-ticket span,.cafe-ticket small { font-size:12px; }
+  .cafe-ticket strong { font-size:14px; }
+  .resort-guide { font-size:14px; }
+}
+@media (orientation:landscape) and (max-height:710px),(min-width:960px) {
+  .resort-layout { flex-direction:row;gap:12px; }
+  .resort-control { width:38%;min-width:264px;max-width:420px;gap:10px; }
+  .resort-guide { font-size:14px;min-height:18px; }
+  .cafe-ticket span { font-size:11px; }
+  .cafe-ticket strong { font-size:14px; }
+  .resort-control .cafe-food { min-height:52px; }
+}
+@media (max-height:420px) {
+  .game[data-game=cafe],.game[data-game=lake] { gap:4px;padding:3px 7px calc(6px + var(--safe-b)); }
+  .resort-control { gap:6px; }
+  .resort-control .cafe-ticket { min-height:57px;gap:1px;line-height:1.12; }
+  .resort-control .cafe-food { min-height:46px; }
+  .cafe-food canvas { width:30px;height:26px; }
+  .resort-control .cafe-op,.resort-control .lake-tools button { min-height:44px; }
+  .resort-control .lake-grip { min-height:56px; }
+  .resort-guide { font-size:13px; }
+}
+
+/* 个人目标与当前操作共用一行，给手机横屏保留完整的厨房和鱼竿控制区。 */
+.resort-instructions {display:flex;align-items:center;justify-content:center;gap:4px;min-width:0}
+.resort-goal {flex:none;white-space:nowrap;padding:3px 7px;border-radius:10px;font-size:12px;line-height:1.2;font-weight:700;color:#7b3d24;background:#ffdf94}
+.resort-goal.fulfilled {background:#1c6854;color:#fff4d2}
+.resort-guide {min-width:0}
+.cafe-receipt .cafe-bonus {color:#875321}
+.cafe-receipt .cafe-subtotal {border-top:1px dashed #aa8d5f;padding-top:8px;font-weight:bold;color:#125c49}
+.cafe-receipt strong {font-size:20px;text-align:right}
+@media (orientation:landscape) and (max-height:500px) {
+  .resort-goal {font-size:11px;padding:3px 5px}
+  .resort-instructions .resort-guide {font-size:12px}
+}

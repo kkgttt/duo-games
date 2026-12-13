@@ -11,6 +11,7 @@ import {
   parseSnapshot,
   gravityMs
 } from './logic.js'
+import {boardGestures} from './gesture.js'
 import {renderBoard, renderPiece, comparisonCard} from './view.js'
 import {createBlocksBot} from './bot.js'
 import {createHud, createCountdown, createLoop, fitBox} from '../../core/gamekit.js'
@@ -22,7 +23,7 @@ export function createInitial() {
 
 export function mount(container, ctx) {
   const hud = createHud(ctx)
-  const mainCanvas = el('canvas', {'aria-label': '你的棋盘'})
+  const mainCanvas = el('canvas', {'aria-label': '你的棋盘，轻点旋转，横拖移列，下拖加速'})
   const miniCanvas = el('canvas', {'aria-label': '对手棋盘'})
   const nextCanvas = el('canvas')
   const nextBox = el('div', {class: 'next-piece'}, nextCanvas)
@@ -120,7 +121,7 @@ export function mount(container, ctx) {
     hud.setLabel(room ? `第 ${room.round} 局` : '')
     hud.setRoleScores(room?.scores)
     const danger = state.garbage > 0
-    const hint = danger ? '落地前消行抵消' : comboText || '消行攻击对手'
+    const hint = danger ? '消行抵消攻击' : comboText || (state.lines ? '消行攻击对手' : '点转 · 拖移')
     hud.setTurn(state.over ? '方块到顶' : hint, !danger && !state.over)
     warning.classList.toggle('is-active', danger)
     if (linesBox.textContent !== String(state.lines)) linesBox.textContent = String(state.lines)
@@ -164,6 +165,7 @@ export function mount(container, ctx) {
   }
 
   function afterLock(result) {
+    gestures.clear()
     ctx.audio.play(result.cleared ? 'clear' : 'wood')
     ctx.haptics.buzz(result.cleared ? 18 : 6)
     if (!ctx.fx?.reduced) {
@@ -212,6 +214,18 @@ export function mount(container, ctx) {
       ctx.audio.play(sound)
     }
   }
+
+  function advance(steps, step) {
+    let changed = false
+    const limit = Math.min(ROWS, Math.abs(steps))
+    for (let n = 0; n < limit && step(); n++) changed = true
+    return changed
+  }
+  const gestures = boardGestures(mainCanvas, () => ctx.live() && !ended && !state.over, {
+    move: dx => act(() => advance(dx, () => move(state, Math.sign(dx))), 'move'),
+    lower: dy => act(() => advance(dy, () => softDrop(state).moved), 'move'),
+    rotate: () => act(() => rotate(state), 'rotate')
+  })
 
   function onKey(event) {
     if (event.isComposing || event.target?.closest?.('input,textarea,[contenteditable]')) return
@@ -281,6 +295,7 @@ export function mount(container, ctx) {
         const lines = Number(data?.lines) || 0
         if (lines <= 0 || ended || state.over) return
         addGarbage(state, lines)
+        redrawMain = true
         sendArc(true, ROWS - 1)
         ctx.audio.play('garbage')
         ctx.haptics.buzz([20, 30, 20])
@@ -293,6 +308,7 @@ export function mount(container, ctx) {
     destroy() {
       clearTimeout(comboTimer)
       flight?.cancel()
+      gestures.destroy()
       loop.destroy()
       countdown.destroy()
       hud.destroy()

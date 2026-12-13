@@ -101,6 +101,18 @@ export function litCells(state, route) {
   return lit
 }
 
+// 回溯 BFS 主航道，排除已经点亮但未通向灯塔的支路。
+export function sailingPath(state, route) {
+  if (state.result !== 'team-win') return []
+  const path = []
+  let i = LEVELS[state.level].end
+  while (i != null) {
+    path.unshift(i)
+    i = route[i].from
+  }
+  return path
+}
+
 export function applyTurn(state, role, move) {
   if (!state || state.t !== 'starbridge' || state.result || !move || move.roundId !== state.roundId)
     return state

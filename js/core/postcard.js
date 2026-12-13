@@ -1,4 +1,4 @@
-import {el, toast} from './ui.js'
+import {el} from './ui.js'
 import {GAMES} from '../games/registry.js'
 
 // 仅接收游戏的绘制结果和受控字段，不抓取页面、用户昵称、邀请或聊天。
@@ -19,7 +19,7 @@ export function createPostcard(instance, game, st) {
   g.fillText(GAMES[st.game].name, 50, 80)
   g.textAlign = 'right'
   g.font = 'bold 28px serif'
-  g.fillText('灯塔小屋  /  双人桌游馆', 1026, 76)
+  g.fillText('海风小镇  /  双人桌游馆', 1026, 76)
   const gradient = g.createLinearGradient(0, 110, 0, 690)
   gradient.addColorStop(0, '#15463f')
   gradient.addColorStop(1, '#276c63')
@@ -49,27 +49,6 @@ export function createPostcard(instance, game, st) {
   g.font = '24px sans-serif'
   g.fillStyle = '#9a5432'
   g.fillText(stamp.getFullYear() + '  /  ' + (stamp.getMonth() + 1) + '  /  ' + stamp.getDate(), 540, 777)
+  if (moment?.badge) art.dataset.badge = moment.badge
   return art
-}
-
-export function postcardButtons(canvas, gameId) {
-  let file
-  const save = el('button', {class:'btn postcard-save', disabled:true, onclick: () => {
-    const link = el('a', {href: URL.createObjectURL(file), download: GAMES[gameId].name + '·纪念图.png'})
-    document.body.append(link)
-    link.click()
-    link.remove()
-    setTimeout(() => URL.revokeObjectURL(link.href), 30000)
-  }}, '保存纪念图')
-  const share = el('button', {class:'btn', hidden:true, onclick: async () => {
-    try { await navigator.share({files:[file]}) }
-    catch (e) { if (e.name !== 'AbortError') toast('可先保存，再从相册分享') }
-  }}, '分享图片')
-  canvas.toBlob(blob => {
-    if (!blob) return
-    file = typeof File === 'function' ? new File([blob], '纪念图.png', {type:'image/png'}) : blob
-    save.disabled = false
-    try { share.hidden = !navigator.canShare?.({files:[file]}) } catch { share.hidden = true }
-  }, 'image/png')
-  return el('div', {class:'souvenir-actions'}, save, share)
 }
